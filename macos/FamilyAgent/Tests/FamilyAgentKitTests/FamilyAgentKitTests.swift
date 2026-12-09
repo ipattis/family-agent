@@ -12,7 +12,7 @@ final class DecodingTests: XCTestCase {
 
     func testStatus() throws {
         let s: EngineStatus = try fixture("status")
-        XCTAssertEqual(s.reviewCount, 0)
+        XCTAssertEqual(s.reviewCount, 1)  // the "Permission slip" fixture item is proposed
         XCTAssertEqual(s.lastScan?.kind, "scan")
     }
 
