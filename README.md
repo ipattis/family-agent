@@ -33,15 +33,93 @@ The SwiftUI app is only the interface. The engine runs as a LaunchAgent, so scan
 git clone <this repo> ~/family-agent && cd ~/family-agent
 ./macos/install.sh                 # engine + native app + WhatsApp bridge + oMLX serving Qwen4 (downloads ~20 GB)
 ```
-You need Homebrew and Xcode (or at least the Command Line Tools; full Xcode also enables oMLX's fast kernels). The installer builds `Family Agent.app` from `macos/FamilyAgent` and puts it in `/Applications`. Click the family icon in the menu bar, choose **Open Family Agent…**, and work through the **Finish setup** checklist on the dashboard:
-1. **Gmail accounts**: upload your OAuth client and connect the accounts ([docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md)).
-2. **Calendar**: choose the target calendar and posting mode.
-3. **WhatsApp**: scan the QR code, pick the chat and set the cadence ([docs/WHATSAPP.md](docs/WHATSAPP.md)).
-4. **Settings**: describe your family, click *Test Connection* for the model, and turn on *Open Family Agent at login*.
+You need Homebrew and Xcode (or at least the Command Line Tools; full Xcode also enables oMLX's fast kernels). The installer builds `Family Agent.app` from `macos/FamilyAgent` and puts it in `/Applications`. Then follow **[First-run setup](#first-run-setup)** below.
 
 Model hosting details and the reasoning behind the choices are in **[docs/LLM_HOSTING.md](docs/LLM_HOSTING.md)**.
 
 The installer creates its virtualenv in `~/Library/Application Support/FamilyAgent/venv` and installs this checkout in editable mode, so keep the folder where it is. To update, run `git pull`, then `launchctl kickstart -k gui/$(id -u)/com.familyagent.engine`, then `macos/FamilyAgent/build-app.sh --install`. `./macos/uninstall.sh` removes the services and the app and keeps your data.
+
+## First-run setup
+Allow about 30 minutes, most of it waiting for the model download. Do the steps in this order: the engine starts scanning as soon as an account is connected, so tell it about your family and set review mode first.
+
+### 0. Before you start
+- **Keep the Mac awake.** Run `sudo pmset -a sleep 0 disksleep 0 autorestart 1`, and turn on automatic login (System Settings → Users & Groups). The background services start with your user session, so they won't run after a power cut until someone logs in.
+- **Create your Google OAuth client** by following [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md). You'll end up with a `client_secret_….json` file. Add every Gmail address you plan to connect as a *test user*, or publish the app. Otherwise Google signs you out every 7 days.
+- **Check the install.** `./macos/install.sh` should finish with "Done". You should see the family icon in the menu bar and `Family Agent` in /Applications.
+
+### 1. Open the app
+Click the family icon in the menu bar, then **Open Family Agent…**.
+- If the window says **Engine not running**, click **Start Engine**. If it still doesn't start, click **Open Logs** and look at `com.familyagent.engine.log`.
+- The **Finish setup** checklist on the Dashboard shows which of the steps below are still missing. Click any item to jump to it.
+
+### 2. Settings: describe your family and check the model
+1. **Time zone**: your local zone. Every date and time the model extracts is interpreted in it.
+2. **Children**: their first names, comma separated (`Ava, Leo`). The model uses exactly these names, and calendar titles get them as a prefix.
+3. **Family context**: the most important field. Name each child's school and grade, their teams and clubs, their teachers and coaches, and which days have lessons. Also say what to ignore. For example:
+   > Ava (8, 3rd grade, Lincoln Elementary, teacher Ms. Ortiz; soccer with Westside FC U9; piano Tuesdays with Mrs. Lee). Leo (12, 7th grade, Roosevelt Middle; swim team at Northside Aquatics). Ignore PTA fundraising asks, sports-photo upsells and newsletters without dated items.
+4. **Local model**: the installer already filled in the server URL and model. Click **Test Connection**.
+   - The first answer can take a minute while Qwen4 loads into memory; after that it should take a few seconds.
+   - If the test fails, check `com.familyagent.llm.log` (**Open Logs**). The model may still be downloading, or the server may not have started.
+5. Turn on **Open Family Agent at login**, then click **Save**.
+
+### 3. Calendar: start in review mode
+Open **Calendar** and select **Always ask me first** under *Mode*, then **Save**. For the first week this lets you see what the model picks up before anything is added to your calendar. Choose the calendar itself after step 4, once an account is connected.
+
+### 4. Gmail Accounts: connect your inboxes
+1. Click **Choose JSON…** and select the OAuth client file from step 0.
+2. Click **Connect Google Account…**.
+   - Your browser opens Google's consent screen. Sign in and allow access.
+   - If Google warns the app is unverified, choose *Advanced → Go to Family Agent*. The app is your own OAuth client, so this is expected.
+   - When the browser says "Connected", go back to the app; the account appears there by itself.
+3. Repeat for each inbox, such as both parents' Gmail accounts.
+4. For each account, set a **Gmail search filter** if you can. A filter keeps out unrelated mail and makes scans faster. For example:
+   `from:(lincoln.k12.us OR westsidefc.org OR teamsnap.com OR northsideaquatics.org) OR label:kids`
+   Click **Save** on the account. **Initial lookback** (14 days by default) controls how far back the first scan reads.
+5. Go back to **Calendar**. Pick the **Google account** that owns the calendar, click **Save**, then pick the **Calendar** (a shared "Family" calendar works well) and click **Save** again.
+
+### 5. First scan and review
+1. Click **Scan Mail** in the toolbar, or choose **Scan Now** in the menu-bar menu.
+   - The first scan reads the whole lookback window, so it can take a few minutes.
+   - **Activity → Emails** shows each email as it's processed, with the model's one-line summary.
+2. Go through **Dashboard → Needs your review**:
+   - **Approve** adds an item to Google Calendar.
+   - **Dismiss** drops it.
+   - The pencil button opens an item to fix its title, time or child.
+3. If anything important is missing:
+   - Check **Activity** to see whether the email was read and what the model concluded.
+   - Then improve the family context, or widen the account's search filter.
+   - Then click **Re-scan Lookback Window** on that account and scan again.
+4. When the results look right (usually after a few days), switch **Calendar → Mode** to **Automatic above confidence threshold**. The default threshold is 75%. Anything below it still waits for your review, and you get a notification when new items need review.
+
+### 6. WhatsApp: link your phone and set the cadence
+1. Open **WhatsApp**. *Delivery* should be **Linked device**. The installer already saved the bridge token, so leave *Bridge token* blank.
+2. On your phone, open WhatsApp → **Settings → Linked devices → Link a device**, and scan the QR code on the right of the app's WhatsApp section.
+   - The code refreshes about every 20 seconds.
+   - If no code appears, check `com.familyagent.whatsapp-bridge.log`.
+3. When the status says **Linked**, pick the **Chat**. For a first test, use **Message yourself**; switch to the family group later.
+4. Set the **Cadence**: for example *Every day* at 6:30 AM, or *Once a week* on Sunday evening, or a custom cron. The next three send times appear underneath. Then set **Look ahead** (how many days each digest covers).
+5. Check the **Preview**, turn on **Send scheduled digests**, click **Save**, then **Send Now** to send a test.
+
+Read the note in [docs/WHATSAPP.md](docs/WHATSAPP.md) about unofficial linked-device clients before pointing this at your main number.
+
+### 7. Check everything
+Run the health check, which tests every connection:
+```bash
+"$HOME/Library/Application Support/FamilyAgent/venv/bin/familyagent" doctor
+```
+It should print a ✅ for the OAuth client, each Gmail account, the calendar, the model server and WhatsApp.
+
+You're done. The engine scans every 15 minutes (change this in **Settings**), keeps the calendar in sync and sends digests on your schedule, whether or not the app window is open.
+
+### Troubleshooting
+| Symptom | Fix |
+|---|---|
+| Menu-bar icon is greyed out / "Engine not running" | **Start Engine**. If it keeps stopping, see `com.familyagent.engine.log` and `familyagent.log` under `~/Library/Application Support/FamilyAgent/logs`. |
+| An account shows a red error such as `invalid_grant` | The Google token expired (common while the OAuth app is in *Testing*). Click **Reconnect**, and consider publishing the app (see step 0). |
+| Scans run but nothing is found | Look at **Activity → Emails**. If the emails aren't listed, widen the search filter. If they're listed as not relevant, make the family context more specific. |
+| Times are off by hours | **Settings → Time zone** doesn't match where you are. |
+| Items are approved but not on the calendar | Check **Calendar** for a chosen calendar. The item's row shows the sync error; then click **Sync Calendar** in the toolbar. |
+| Digest not sent | **WhatsApp → History** shows the error. Usually the bridge has been unlinked: scan the QR code again. |
 
 ## CLI
 ```bash
