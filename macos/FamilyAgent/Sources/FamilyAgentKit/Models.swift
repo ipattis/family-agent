@@ -48,7 +48,7 @@ public struct Obligation: Codable, Identifiable, Hashable, Sendable {
     public var updatedAt: String?
 
     public var startDate: Date? { LocalDateTime.parse(start) }
-    public var endDate: Date? { end.flatMap(LocalDateTime.parse) }
+    public var endDate: Date? { end.flatMap { LocalDateTime.parse($0) } }
     /// Calendar day (local) the obligation falls on, for grouping.
     public var day: String { String(start.prefix(10)) }
 }
