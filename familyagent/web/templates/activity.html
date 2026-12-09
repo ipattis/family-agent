@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<h1>Activity</h1>
+<div class="card"><h2>Processed emails</h2>
+<table><tr><th>When</th><th>Account</th><th>Subject</th><th>Relevant</th><th>Model summary / error</th></tr>
+{% for m in messages %}<tr><td class="small">{{ m.processed_at|localtime(settings.timezone) }}</td><td class="small">{{ m.email }}</td><td>{{ m.subject or m.message_id }}</td><td>{{ '✓' if m.relevant else '' }}</td><td class="small {{ '' if m.error else 'mute' }}" {% if m.error %}style="color:var(--bad)"{% endif %}>{{ m.error or m.summary or '' }}</td></tr>
+{% else %}<tr><td colspan=5 class="mute">Nothing processed yet.</td></tr>{% endfor %}</table></div>
+<div class="card"><h2>Runs</h2>
+<table><tr><th>Job</th><th>Started</th><th>Finished</th><th>Status</th><th>Detail</th></tr>
+{% for r in runs %}<tr><td>{{ r.kind }}</td><td class="small">{{ r.started_at|localtime(settings.timezone) }}</td><td class="small">{{ r.finished_at|localtime(settings.timezone) }}</td><td>{{ r.status }}</td><td class="small mute">{{ r.detail or '' }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

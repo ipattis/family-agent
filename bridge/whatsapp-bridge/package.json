@@ -1,0 +1,15 @@
+{
+  "name": "familyagent-whatsapp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local WhatsApp linked-device bridge for Family Agent (127.0.0.1 only)",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "baileys": "^7.2.0",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  }
+}

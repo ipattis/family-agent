@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% block content %}
+<h1>Settings</h1>
+<form method="post" action="/settings">
+<div class="grid">
+<div class="card">
+  <h2>Family</h2>
+  <label>Timezone</label><select name="timezone">{% for t in timezones %}<option {{ 'selected' if t==settings.timezone }}>{{ t }}</option>{% endfor %}</select>
+  <label>Children (comma separated)</label><input type="text" name="children" value="{{ settings.children|join(', ') }}">
+  <label>Family context for the model</label><textarea name="family_context" rows="9">{{ settings.family_context }}</textarea>
+  <div class="hint">Schools, teams, teachers, coaches, lesson days. The more specific, the better the model separates your obligations from noise.</div>
+  <div class="row">
+    <div><label>Scan every (minutes)</label><input type="number" name="scan_interval_minutes" min="1" value="{{ settings.scan_interval_minutes }}"></div>
+    <div><label>Max emails per scan</label><input type="number" name="max_messages_per_scan" min="1" value="{{ settings.max_messages_per_scan }}"></div>
+  </div>
+</div>
+<div class="card">
+  <h2>Local model (Qwen4)</h2>
+  <label>OpenAI-compatible base URL</label><input type="url" name="base_url" value="{{ settings.llm.base_url }}">
+  <div class="hint">oMLX default: <code>http://127.0.0.1:8000/v1</code> · llama-server: <code>http://127.0.0.1:8080/v1</code></div>
+  <label>Model id</label><input type="text" name="model" value="{{ settings.llm.model }}">
+  <div class="row">
+    <div><label>Reasoning effort</label><select name="reasoning_effort">{% for r in ['off','low','high','xhigh'] %}<option {{ 'selected' if r==settings.llm.reasoning_effort }}>{{ r }}</option>{% endfor %}</select></div>
+    <div><label>Temperature</label><input type="number" step="0.05" name="temperature" value="{{ settings.llm.temperature }}"></div>
+    <div><label>Max email chars</label><input type="number" name="max_email_chars" value="{{ settings.llm.max_email_chars }}"></div>
+  </div>
+  <label class="inline"><input type="checkbox" name="use_json_schema" value="1" {{ 'checked' if settings.llm.use_json_schema }}> Constrain output with JSON schema</label>
+  <label>API key {% if has_llm_key %}<span class="pill">saved ✓</span>{% endif %}</label><input type="password" name="llm_api_key" placeholder="only if your server requires one">
+  <div class="actions"><button class="ghost" formaction="/settings/test-llm">Test connection</button></div>
+</div>
+</div>
+<button>Save settings</button>
+</form>
+{% endblock %}

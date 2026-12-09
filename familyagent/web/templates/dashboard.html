@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block content %}
+<h1>Dashboard</h1>
+{% if problems %}<div class="card"><h2>Finish setup</h2><ul>{% for text, link in problems %}<li><a href="{{ link }}">{{ text }}</a></li>{% endfor %}</ul></div>{% endif %}
+<div class="card">
+  <div class="row">
+    <div><div class="mute small">Next mail scan</div><b>{{ next_scan.strftime('%a %-I:%M %p') if next_scan else '—' }}</b></div>
+    <div><div class="mute small">Next WhatsApp digest</div><b>{{ next_digest.strftime('%a %b %-d %-I:%M %p') if next_digest else 'not scheduled' }}</b></div>
+    <div><div class="mute small">Calendar</div><b>{{ settings.calendar.calendar_id or 'not set' }}</b> <span class="small mute">({{ settings.calendar.mode }})</span></div>
+  </div>
+  <div class="actions">
+    <form class="inline" method="post" action="/actions/scan"><button>Scan mail now</button></form>
+    <form class="inline" method="post" action="/actions/sync"><button class="ghost">Sync calendar</button></form>
+    <a class="btn ghost" href="/obligations-new">+ Add manually</a>
+  </div>
+</div>
+{% if review %}
+<div class="card"><h2>Needs your review ({{ review|length }})</h2>
+  {% with rows=review, back='/' %}{% include "_ob_table.html" %}{% endwith %}
+  <div class="actions"><form method="post" action="/obligations/approve-all"><button class="ghost">Approve all</button></form></div>
+</div>
+{% endif %}
+{% if sync_errors %}<div class="card"><h2>Calendar sync problems</h2><ul>{% for e in sync_errors %}<li><a href="/obligations/{{ e.id }}">{{ e.title }}</a>: <span class="mute">{{ e.sync_error }}</span></li>{% endfor %}</ul></div>{% endif %}
+<div class="card"><h2>Coming up</h2>{% with rows=upcoming, back='/' %}{% include "_ob_table.html" %}{% endwith %}</div>
+<div class="card"><h2>Recent runs</h2>
+<table><tr><th>Job</th><th>Started</th><th>Status</th><th>Detail</th></tr>
+{% for r in runs %}<tr><td>{{ r.kind }}</td><td>{{ r.started_at|localtime(settings.timezone) }}</td><td>{{ r.status }}</td><td class="small mute">{{ (r.detail or '')[:220] }}</td></tr>{% else %}<tr><td colspan=4 class="mute">No runs yet.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}
