@@ -1,5 +1,7 @@
 # Family Agent
 
+<img src="macos/FamilyAgent/Support/AppIcon-1024.png" alt="Family Agent icon" width="128" align="right">
+
 A native, always-on Mac app that reads your family's Gmail inboxes. It finds school and activity obligations (events, early dismissals, practices, forms and payments due, things to bring) and posts them to a Google Calendar. On a schedule you choose, it sends a digest to a WhatsApp chat. All language understanding runs **locally** on Qwen4 on your Mac's GPU, so your mail never leaves the machine except to talk to Google and WhatsApp.
 
 ```
@@ -155,6 +157,7 @@ The Swift `FamilyAgentKit` tests decode JSON fixtures captured from the real eng
 | `macos/FamilyAgent/Sources/FamilyAgentKit/` | Swift models, API client, cadence logic (Foundation-only) |
 | `macos/FamilyAgent/Sources/FamilyAgent/` | SwiftUI app: menu bar, main window, views |
 | `macos/FamilyAgent/build-app.sh` | builds and signs (ad hoc) `Family Agent.app` |
+| `macos/FamilyAgent/Support/AppIcon.svg` | app icon source; `python scripts/make_app_icon.py` regenerates `AppIcon.icns` (needs Pillow and Playwright) |
 | `bridge/whatsapp-bridge/` | Node linked-device WhatsApp bridge |
 | `macos/install.sh` | installer and LaunchAgents |
 

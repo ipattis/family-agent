@@ -28,6 +28,12 @@ jobs:
       - run: swift build -c release --arch arm64
       - run: swift test
       - run: ./build-app.sh
+      - name: App icon is bundled and readable by macOS
+        run: |
+          test -f "build/Family Agent.app/Contents/Resources/AppIcon.icns"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "build/Family Agent.app/Contents/Info.plist"
+          iconutil -c iconset -o "$RUNNER_TEMP/AppIcon.iconset" Support/AppIcon.icns
+          ls -l "$RUNNER_TEMP/AppIcon.iconset"
       - uses: actions/upload-artifact@v4
         with:
           name: Family-Agent-app
