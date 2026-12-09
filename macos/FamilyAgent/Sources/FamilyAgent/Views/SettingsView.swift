@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var draft: Settings?
+    @State private var draft: AgentSettings?
     @State private var childrenText = ""
     @State private var timezones: [String] = []
     @State private var secrets: SecretsPresent?

@@ -34,7 +34,7 @@ final class DecodingTests: XCTestCase {
     func testSettingsRoundTripKeepsEveryKey() throws {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "settings", withExtension: "json", subdirectory: "Fixtures"))
         let raw = try Data(contentsOf: url)
-        let settings = try APIClient.makeDecoder().decode(Settings.self, from: raw)
+        let settings = try APIClient.makeDecoder().decode(AgentSettings.self, from: raw)
         XCTAssertEqual(settings.children, ["Ava", "Leo"])
         XCTAssertEqual(settings.whatsapp.provider, .bridge)
 

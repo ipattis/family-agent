@@ -197,8 +197,8 @@ public final class APIClient: @unchecked Sendable {
 
     // MARK: settings & secrets
 
-    public func settings() async throws -> Settings { try await request("GET", "api/settings") }
-    public func saveSettings(_ s: Settings) async throws -> Settings { try await send("PUT", "api/settings", s) }
+    public func settings() async throws -> AgentSettings { try await request("GET", "api/settings") }
+    public func saveSettings(_ s: AgentSettings) async throws -> AgentSettings { try await send("PUT", "api/settings", s) }
 
     /// Which secrets are stored (values are never returned).
     public func secretsPresent() async throws -> SecretsPresent { try await request("GET", "api/secrets") }

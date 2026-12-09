@@ -269,7 +269,7 @@ public struct WhatsAppSettings: Codable, Equatable, Sendable {
     public var skipIfEmpty: Bool
 }
 
-public struct Settings: Codable, Equatable, Sendable {
+public struct AgentSettings: Codable, Equatable, Sendable {
     public var timezone: String
     public var familyContext: String
     public var children: [String]

@@ -52,7 +52,7 @@ final class AppModel {
     var status: EngineStatus?
     var upcoming: [Obligation] = []
     var review: [Obligation] = []
-    var settings: Settings?
+    var settings: AgentSettings?
     var section: AppSection? = .dashboard
     var banner: Banner?
     var isBusy = false
@@ -201,7 +201,7 @@ final class AppModel {
         return ok
     }
 
-    func saveSettings(_ new: Settings, message: String = "Settings saved.") async -> Bool {
+    func saveSettings(_ new: AgentSettings, message: String = "Settings saved.") async -> Bool {
         var ok = false
         await perform(message) {
             settings = try await api.saveSettings(new)
