@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block content %}
+<h1>Google Calendar</h1>
+<form class="card" method="post" action="/calendar">
+  <div class="row">
+    <div><label>Calendar owner account</label>
+      <select name="account_email">{% for a in accounts %}<option {{ 'selected' if a.email==settings.calendar.account_email }}>{{ a.email }}</option>{% endfor %}</select>
+      <div class="hint">Can differ from the inboxes being scanned. Save after switching to load its calendars.</div></div>
+    <div><label>Target calendar</label>
+      {% if calendars %}<select name="calendar_id"><option value="">— choose —</option>{% for c in calendars %}<option value="{{ c.id }}" {{ 'selected' if c.id==settings.calendar.calendar_id }}>{{ c.summary }}{{ ' (primary)' if c.primary }}</option>{% endfor %}</select>
+      {% else %}<input type="text" name="calendar_id" value="{{ settings.calendar.calendar_id }}" placeholder="primary or ...@group.calendar.google.com">
+      {% if cal_error %}<div class="hint" style="color:var(--bad)">{{ cal_error }}</div>{% endif %}{% endif %}
+      <div class="hint">Tip: create a dedicated shared “Family” calendar and share it with your partner.</div></div>
+  </div>
+  <label>Posting mode</label>
+  <label class="inline"><input type="radio" name="mode" value="auto" {{ 'checked' if settings.calendar.mode=='auto' }}> Automatic when confidence ≥ threshold (others wait for review)</label>
+  <label class="inline"><input type="radio" name="mode" value="review" {{ 'checked' if settings.calendar.mode=='review' }}> Always ask me first</label>
+  <div class="row">
+    <div><label>Confidence threshold</label><input type="number" step="0.05" min="0" max="1" name="threshold" value="{{ settings.calendar.auto_confidence_threshold }}"></div>
+    <div><label>Reminders (minutes before, comma separated)</label><input type="text" name="reminders" value="{{ settings.calendar.reminder_minutes|join(',') }}"></div>
+  </div>
+  <label class="inline"><input type="checkbox" name="delete_on_cancel" value="1" {{ 'checked' if settings.calendar.delete_on_cancel }}> Delete events that get cancelled (otherwise retitle “CANCELLED – …”)</label>
+  <label class="inline"><input type="checkbox" name="prefix_child_name" value="1" {{ 'checked' if settings.calendar.prefix_child_name }}> Prefix titles with the child's name</label>
+  <div class="actions"><button>Save</button></div>
+  <p class="hint">Events the app creates carry a private tag so later emails (time changes, cancellations) update the same event. If you delete one in Google Calendar, the app treats it as dismissed and won't recreate it.</p>
+</form>
+{% endblock %}

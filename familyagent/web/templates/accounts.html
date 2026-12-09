@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% block content %}
+<h1>Gmail accounts</h1>
+<div class="card">
+  <h2>1. Google OAuth client {% if has_client %}<span class="pill">uploaded ✓</span>{% endif %}</h2>
+  <p class="small">Create a <b>Desktop app</b> OAuth client in Google Cloud Console (APIs &amp; Services → Credentials), enable the Gmail API and Google Calendar API, add your Google accounts as test users, then upload the downloaded JSON here. See <code>docs/GOOGLE_SETUP.md</code>.</p>
+  <form method="post" action="/accounts/client" enctype="multipart/form-data" class="row" style="align-items:center">
+    <input type="file" name="file" accept=".json" required><button>{{ 'Replace' if has_client else 'Upload' }}</button>
+  </form>
+</div>
+<div class="card">
+  <h2>2. Connected accounts</h2>
+  {% for a in accounts %}
+  <form method="post" action="/accounts/{{ a.id }}" style="border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:14px">
+    <b>{{ a.email }}</b>
+    <span class="small mute"> · last scan {{ a.last_scan_at|localtime(settings.timezone) }}</span>
+    {% if a.last_error %}<div class="small" style="color:var(--bad)">{{ a.last_error }}</div>{% endif %}
+    <div class="row">
+      <div><label>Label</label><input type="text" name="label" value="{{ a.label }}"></div>
+      <div style="flex:.4"><label>Initial lookback (days)</label><input type="number" name="lookback_days" value="{{ a.lookback_days }}" min="1" max="365"></div>
+    </div>
+    <label>Gmail search filter</label><input type="text" name="query" value="{{ a.query }}">
+    <div class="hint">Gmail search syntax. Narrow it to save model time, e.g. <code>from:(school.org OR teamsnap.com OR westsidefc.org) OR label:kids</code>. Promotions/social are excluded by default.</div>
+    <label class="inline"><input type="checkbox" name="scan_enabled" value="1" {{ 'checked' if a.scan_enabled }}> Scan this inbox</label>
+    <div class="actions">
+      <button>Save</button>
+      <a class="btn ghost" href="/oauth/start?hint={{ a.email|urlencode }}">Reconnect</a>
+      <button class="ghost" formaction="/accounts/{{ a.id }}/rescan">Re-scan lookback window</button>
+      <button class="danger" formaction="/accounts/{{ a.id }}/delete" onclick="return confirm('Disconnect {{ a.email }}?')">Disconnect</button>
+    </div>
+  </form>
+  {% else %}<p class="mute">No accounts yet.</p>{% endfor %}
+  {% if has_client %}<a class="btn" href="/oauth/start">+ Connect a Google account</a>{% endif %}
+  <p class="hint">Authorized redirect: <code>{{ redirect_uri }}</code> (Desktop clients accept any loopback port automatically). Access requested: read Gmail, edit calendar events, list calendars. Tokens are kept in the macOS Keychain.</p>
+</div>
+{% endblock %}

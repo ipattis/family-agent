@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family Agent</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<header>
+  <div class="brand">👪 Family Agent</div>
+  <nav>
+    <a href="/" class="{{ 'on' if nav=='dashboard' }}">Dashboard{% if review_count %}<span class="badge">{{ review_count }}</span>{% endif %}</a>
+    <a href="/obligations" class="{{ 'on' if nav in ('obligations','obligation_edit') }}">Obligations</a>
+    <a href="/accounts" class="{{ 'on' if nav=='accounts' }}">Gmail accounts</a>
+    <a href="/calendar" class="{{ 'on' if nav=='calendar' }}">Calendar</a>
+    <a href="/whatsapp" class="{{ 'on' if nav=='whatsapp' }}">WhatsApp</a>
+    <a href="/settings" class="{{ 'on' if nav=='settings' }}">Settings</a>
+    <a href="/activity" class="{{ 'on' if nav=='activity' }}">Activity</a>
+  </nav>
+</header>
+<main>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body></html>

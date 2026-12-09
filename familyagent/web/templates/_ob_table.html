@@ -1,0 +1,27 @@
+<table>
+  <tr><th>When</th><th>What</th><th>Who</th><th>Status</th><th></th></tr>
+  {% for ob in rows %}
+  <tr>
+    <td style="white-space:nowrap">{{ fmt_when(ob) }}</td>
+    <td><a href="/obligations/{{ ob.id }}"><b>{{ ob.title }}</b></a>
+      {% if ob.kind != 'event' %}<span class="pill">{{ ob.kind }}</span>{% endif %}
+      {% if ob.location %}<div class="small mute">📍 {{ ob.location }}</div>{% endif %}
+      {% if ob.action_required %}<div class="small">✅ {{ ob.action_required }}</div>{% endif %}
+      {% if ob.source_subject %}<div class="small mute">✉️ {{ ob.source_subject }}</div>{% endif %}
+      {% if ob.sync_error %}<div class="small" style="color:var(--bad)">Calendar: {{ ob.sync_error }}</div>{% endif %}
+    </td>
+    <td>{{ ob.child or '' }}</td>
+    <td><span class="pill {{ ob.status }}">{{ ob.status }}</span>
+      {% if ob.calendar_event_id %}<div class="small mute">📅 on calendar</div>{% endif %}
+      <div class="small mute">conf {{ '%.0f' % (ob.confidence*100) }}%</div></td>
+    <td style="white-space:nowrap">
+      {% if ob.status in ('proposed','rejected','cancelled') %}
+      <form class="inline" method="post" action="/obligations/{{ ob.id }}/approve"><input type="hidden" name="back" value="{{ back or '/' }}"><button>Approve</button></form>
+      {% endif %}
+      {% if ob.status != 'rejected' %}
+      <form class="inline" method="post" action="/obligations/{{ ob.id }}/reject"><input type="hidden" name="back" value="{{ back or '/' }}"><button class="ghost">Dismiss</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="5" class="mute">Nothing here.</td></tr>{% endfor %}
+</table>
