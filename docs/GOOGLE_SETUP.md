@@ -10,7 +10,7 @@ Family Agent talks to Gmail and Calendar with your own Google Cloud OAuth client
    - **Audience → Test users**: add every Gmail address you will connect.
    - Optional: click **Publish app**. While an External app is in *Testing*, Google expires refresh tokens after 7 days. Publishing it (unverified, for your own use) avoids weekly re-consent. You will see an "unverified app" warning once per account; choose *Advanced → Go to Family Agent*.
 4. **APIs & Services → Credentials → Create credentials → OAuth client ID → Desktop app**. Download the JSON.
-5. In Family Agent, open **Gmail accounts**, upload that JSON, then click **Connect a Google account** once per account.
+5. In the Family Agent app, open **Gmail Accounts**, click **Choose JSON…** and pick that file. Then click **Connect Google Account…** once per account: consent happens in your browser, and the app picks the account up automatically when you finish.
 
 Scopes requested:
 - `gmail.readonly`: read mail. The app never sends, deletes or labels.

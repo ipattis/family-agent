@@ -1,0 +1,12 @@
+[
+  {
+    "id": "fam@group.calendar.google.com",
+    "primary": false,
+    "summary": "Family"
+  },
+  {
+    "id": "parent@example.com",
+    "primary": true,
+    "summary": "Me"
+  }
+]

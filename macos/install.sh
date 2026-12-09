@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Family Agent installer for macOS (Apple Silicon).
 #
-#   ./macos/install.sh                 # app + WhatsApp bridge + oMLX/Qwen4 (recommended)
+#   ./macos/install.sh                 # engine + native app + WhatsApp bridge + oMLX/Qwen4 (recommended)
 #   ./macos/install.sh --llm llamacpp  # use llama.cpp's llama-server instead of oMLX
 #   ./macos/install.sh --llm none      # you run your own OpenAI-compatible server
 #
-# Everything runs as LaunchAgents for the logged-in user, restarts on crash and at login.
+# The engine, bridge and model server run as LaunchAgents for the logged-in user (restart on
+# crash and at login). The native "Family Agent" app is built from macos/FamilyAgent and
+# installed to /Applications; it is only the interface, so closing it never stops the engine.
 set -euo pipefail
 
 LLM=omlx
@@ -27,6 +29,7 @@ mkdir -p "$SUPPORT" "$LOGS" "$AGENTS" "$MODELS"
 chmod 700 "$SUPPORT"
 
 command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
+xcode-select -p >/dev/null 2>&1 || { echo "Install Xcode or the Command Line Tools first: xcode-select --install"; exit 1; }
 echo "==> Homebrew packages"
 brew list python@3.12 >/dev/null 2>&1 || brew install python@3.12
 brew list node >/dev/null 2>&1 || brew install node
@@ -36,7 +39,7 @@ echo "==> Python environment"
 VENV="$SUPPORT/venv"
 [[ -x "$VENV/bin/python" ]] || "$PY" -m venv "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
-"$VENV/bin/pip" install -q -e "$REPO[mac]"
+"$VENV/bin/pip" install -q -e "$REPO"
 
 echo "==> WhatsApp bridge"
 (cd "$REPO/bridge/whatsapp-bridge" && npm install --omit=dev --no-audit --no-fund --silent)
@@ -127,40 +130,24 @@ db.save_settings(s)
 PY
 fi
 
-echo "==> Family Agent (menu bar + scheduler)"
-write_agent com.familyagent.app \
-  "<string>$VENV/bin/familyagent</string><string>menubar</string>" \
+echo "==> Family Agent engine (scheduler + local API)"
+# v0.1 ran a browser UI under com.familyagent.app; retire it.
+launchctl bootout "gui/$UID_N/com.familyagent.app" 2>/dev/null || true
+rm -f "$AGENTS/com.familyagent.app.plist"
+write_agent com.familyagent.engine \
+  "<string>$VENV/bin/familyagent</string><string>serve</string>" \
   "<key>PYTHONUNBUFFERED</key><string>1</string>"
 
-echo "==> Launcher in ~/Applications"
-APP="$HOME/Applications/Family Agent.app"
-mkdir -p "$APP/Contents/MacOS"
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Family Agent</string>
-  <key>CFBundleIdentifier</key><string>com.familyagent.launcher</string>
-  <key>CFBundleExecutable</key><string>launch</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>LSUIElement</key><true/>
-</dict></plist>
-PLIST
-cat > "$APP/Contents/MacOS/launch" <<SH
-#!/bin/sh
-launchctl kickstart "gui/$UID_N/com.familyagent.app" 2>/dev/null
-sleep 1
-open "http://127.0.0.1:8765"
-SH
-chmod +x "$APP/Contents/MacOS/launch"
+echo "==> Native app"
+"$REPO/macos/FamilyAgent/build-app.sh" --install
 
 cat <<MSG
 
-Done. Open http://127.0.0.1:8765 (or "Family Agent" in Spotlight) and:
-  1. Accounts  → upload your Google OAuth client JSON, connect each Gmail account
+Done. Family Agent is in your menu bar (family icon). Open it and:
+  1. Gmail Accounts → choose your Google OAuth client JSON, connect each Gmail account
   2. Calendar  → pick the calendar to post to
   3. WhatsApp  → scan the QR with your phone, pick the family chat, set the cadence
-  4. Settings  → describe your family; "Test connection" for the model
+  4. Settings  → describe your family, "Test Connection" for the model, enable "Open at login"
 
 For a Mac that must never sleep (run once):
   sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1

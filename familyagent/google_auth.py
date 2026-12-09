@@ -41,7 +41,7 @@ class NotConfigured(RuntimeError):
 def client_config() -> dict[str, Any]:
     p = oauth_client_path()
     if not p.exists():
-        raise NotConfigured("Upload a Google OAuth client JSON on the Accounts page first.")
+        raise NotConfigured("Add your Google OAuth client JSON under Gmail Accounts first.")
     return json.loads(p.read_text())
 
 

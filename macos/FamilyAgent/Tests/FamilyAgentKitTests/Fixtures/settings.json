@@ -1,0 +1,46 @@
+{
+  "calendar": {
+    "account_email": "parent@example.com",
+    "auto_confidence_threshold": 0.75,
+    "calendar_id": "fam",
+    "delete_on_cancel": true,
+    "mode": "auto",
+    "prefix_child_name": true,
+    "reminder_minutes": [
+      1440,
+      60
+    ]
+  },
+  "children": [
+    "Ava",
+    "Leo"
+  ],
+  "family_context": "Describe your family here so the model can tell what is relevant, e.g.\nKids: Ava (8, 3rd grade, Lincoln Elementary, soccer with Westside FC, piano Tuesdays),\nLeo (12, 7th grade, Roosevelt Middle, swim team).\nIgnore marketing, newsletters with no dated items, and receipts.",
+  "llm": {
+    "base_url": "http://127.0.0.1:8000/v1",
+    "max_email_chars": 16000,
+    "max_tokens": 4096,
+    "model": "Qwen4-35B-A3B-oQ4e",
+    "reasoning_effort": "low",
+    "temperature": 0.2,
+    "timeout_seconds": 300.0,
+    "use_json_schema": true
+  },
+  "max_messages_per_scan": 75,
+  "scan_interval_minutes": 15,
+  "timezone": "America/New_York",
+  "ui_port": 8765,
+  "whatsapp": {
+    "bridge_url": "http://127.0.0.1:3077",
+    "cloud_api_version": "v21.0",
+    "cloud_phone_number_id": "",
+    "cron": "0 7 * * *",
+    "enabled": false,
+    "horizon_days": 7,
+    "provider": "bridge",
+    "skip_if_empty": false,
+    "target": "",
+    "target_name": "",
+    "use_llm_summary": true
+  }
+}
