@@ -1,6 +1,6 @@
 # WhatsApp delivery
 
-There are two providers, chosen on the **WhatsApp** page.
+There are two providers, chosen in the app's **WhatsApp** section.
 
 ## 1. Linked-device bridge (default; posts into your family group)
 `bridge/whatsapp-bridge` is a small Node service built on [Baileys](https://github.com/WhiskeySockets/Baileys). It links to **your own** WhatsApp account the same way WhatsApp Web or Desktop does, so it can post to any existing chat, including a group with your partner.
@@ -18,4 +18,4 @@ This uses Meta's hosted API with a business phone number. You need a Meta develo
 Limitations, set by Meta: it can't post into groups, only to one phone number per digest. Free-form messages are only delivered within 24 hours of that person last messaging your business number. Outside that window Meta requires a pre-approved *template*. A workaround is to reply to the business number once a day, or to create a utility template.
 
 ## Cadence
-Choose daily, weekdays, weekly, twice a day, or any 5-field cron expression in your timezone (for example, `30 6 * * mon-fri` or `0 18 * * sun`). The page shows the next three send times. Each digest covers the next *N* days (the look-ahead), action items, recent cancellations and the number of items waiting for your review. It can optionally open with a two-sentence heads-up written by the local model.
+Choose daily, weekdays, weekly, twice a day, or any 5-field cron expression in your timezone (for example, `30 6 * * mon-fri` or `0 18 * * sun`). The app shows the next three send times. Each digest covers the next *N* days (the look-ahead), action items, recent cancellations and the number of items waiting for your review. It can optionally open with a two-sentence heads-up written by the local model.

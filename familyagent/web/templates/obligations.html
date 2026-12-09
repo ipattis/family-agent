@@ -1,9 +1,0 @@
-{% extends "base.html" %}{% block content %}
-<h1>Obligations</h1>
-<div class="actions" style="margin-bottom:14px">
-{% for key, label in [('upcoming','Upcoming'),('proposed','Needs review'),('approved','Approved'),('cancelled','Cancelled'),('rejected','Dismissed'),('past','Past')] %}
-<a class="btn {{ '' if status==key else 'ghost' }}" href="/obligations?status={{ key }}">{{ label }}</a>{% endfor %}
-<a class="btn ghost" href="/obligations-new">+ Add manually</a>
-</div>
-<div class="card">{% with back='/obligations?status=' ~ status %}{% include "_ob_table.html" %}{% endwith %}</div>
-{% endblock %}

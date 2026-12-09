@@ -1,0 +1,22 @@
+{
+  "last_scan": {
+    "detail": "{\"messages\": 3}",
+    "finished_at": "2026-12-09T20:43:26+00:00",
+    "id": 2,
+    "kind": "scan",
+    "started_at": "2026-12-09T20:43:26+00:00",
+    "status": "ok"
+  },
+  "next_digest": null,
+  "next_scan": null,
+  "problems": [
+    {
+      "section": "accounts",
+      "text": "Add your Google OAuth client"
+    }
+  ],
+  "review_count": 1,
+  "sync_error_count": 0,
+  "upcoming_count": 2,
+  "version": "0.2.0"
+}

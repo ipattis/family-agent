@@ -1,0 +1,293 @@
+import Foundation
+
+// Mirrors the engine's JSON (snake_case on the wire; decoded with .convertFromSnakeCase).
+// Property names avoid all-caps acronyms (baseUrl, not baseURL) so the key strategies round-trip.
+
+public enum ObligationStatus: String, Codable, CaseIterable, Sendable {
+    case proposed, approved, rejected, cancelled
+
+    public var label: String {
+        switch self {
+        case .proposed: "Needs review"
+        case .approved: "Approved"
+        case .rejected: "Dismissed"
+        case .cancelled: "Cancelled"
+        }
+    }
+}
+
+public enum ObligationKind: String, Codable, CaseIterable, Sendable {
+    case event, deadline, task
+
+    public var label: String { rawValue.capitalized }
+}
+
+public struct Obligation: Codable, Identifiable, Hashable, Sendable {
+    public var id: Int
+    public var accountId: Int?
+    public var messageId: String?
+    public var threadId: String?
+    public var sourceSubject: String?
+    public var sourceFrom: String?
+    public var title: String
+    public var kind: ObligationKind
+    public var start: String
+    public var end: String?
+    public var allDay: Bool
+    public var location: String?
+    public var child: String?
+    public var organization: String?
+    public var notes: String?
+    public var actionRequired: String?
+    public var confidence: Double
+    public var status: ObligationStatus
+    public var calendarEventId: String?
+    public var syncError: String?
+    public var onCalendar: Bool
+    public var createdAt: String?
+    public var updatedAt: String?
+
+    public var startDate: Date? { LocalDateTime.parse(start) }
+    public var endDate: Date? { end.flatMap(LocalDateTime.parse) }
+    /// Calendar day (local) the obligation falls on, for grouping.
+    public var day: String { String(start.prefix(10)) }
+}
+
+/// Body for creating or editing an obligation.
+public struct ObligationInput: Codable, Sendable, Equatable {
+    public var title: String
+    public var kind: ObligationKind
+    public var startDate: String  // YYYY-MM-DD
+    public var startTime: String?  // HH:MM, nil = all day
+    public var endDate: String?
+    public var endTime: String?
+    public var location: String?
+    public var child: String?
+    public var organization: String?
+    public var notes: String
+    public var actionRequired: String?
+    public var status: ObligationStatus
+
+    public init(
+        title: String = "", kind: ObligationKind = .event, startDate: String, startTime: String? = nil,
+        endDate: String? = nil, endTime: String? = nil, location: String? = nil, child: String? = nil,
+        organization: String? = nil, notes: String = "", actionRequired: String? = nil, status: ObligationStatus = .approved
+    ) {
+        self.title = title; self.kind = kind; self.startDate = startDate; self.startTime = startTime
+        self.endDate = endDate; self.endTime = endTime; self.location = location; self.child = child
+        self.organization = organization; self.notes = notes; self.actionRequired = actionRequired; self.status = status
+    }
+
+    public init(from ob: Obligation) {
+        self.init(
+            title: ob.title, kind: ob.kind, startDate: String(ob.start.prefix(10)),
+            startTime: ob.allDay ? nil : LocalDateTime.timePart(ob.start),
+            endDate: ob.end.map { String($0.prefix(10)) },
+            endTime: ob.allDay ? nil : ob.end.flatMap(LocalDateTime.timePart),
+            location: ob.location, child: ob.child, organization: ob.organization, notes: ob.notes ?? "",
+            actionRequired: ob.actionRequired, status: ob.status
+        )
+    }
+}
+
+public struct ObligationResult: Codable, Sendable {
+    public var obligation: Obligation
+    public var syncWarning: String?
+}
+
+public struct SetupProblem: Codable, Hashable, Sendable {
+    public var text: String
+    public var section: String
+}
+
+public struct Run: Codable, Identifiable, Hashable, Sendable {
+    public var id: Int
+    public var kind: String
+    public var startedAt: String
+    public var finishedAt: String?
+    public var status: String
+    public var detail: String?
+}
+
+public struct EngineStatus: Codable, Sendable {
+    public var version: String
+    public var reviewCount: Int
+    public var upcomingCount: Int
+    public var syncErrorCount: Int
+    public var nextScan: String?
+    public var nextDigest: String?
+    public var lastScan: Run?
+    public var problems: [SetupProblem]
+}
+
+public struct Account: Codable, Identifiable, Hashable, Sendable {
+    public var id: Int
+    public var email: String
+    public var label: String
+    public var scanEnabled: Bool
+    public var query: String
+    public var lookbackDays: Int
+    public var lastScanAt: String?
+    public var lastError: String?
+}
+
+public struct AccountsResponse: Codable, Sendable {
+    public var hasOauthClient: Bool
+    public var accounts: [Account]
+}
+
+public struct AccountPatch: Codable, Sendable {
+    public var label: String?
+    public var query: String?
+    public var lookbackDays: Int?
+    public var scanEnabled: Bool?
+
+    public init(label: String? = nil, query: String? = nil, lookbackDays: Int? = nil, scanEnabled: Bool? = nil) {
+        self.label = label; self.query = query; self.lookbackDays = lookbackDays; self.scanEnabled = scanEnabled
+    }
+}
+
+public struct GoogleCalendar: Codable, Identifiable, Hashable, Sendable {
+    public var id: String
+    public var summary: String
+    public var primary: Bool
+}
+
+public struct WhatsAppStatus: Codable, Sendable {
+    public var reachable: Bool
+    public var connected: Bool
+    public var state: String?
+    public var me: String?
+    /// PNG data URL while the bridge is waiting to be linked.
+    public var qr: String?
+    public var error: String?
+
+    public var qrPNGData: Data? {
+        guard let qr, let comma = qr.firstIndex(of: ",") else { return nil }
+        return Data(base64Encoded: String(qr[qr.index(after: comma)...]))
+    }
+}
+
+public struct WhatsAppChat: Codable, Identifiable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var group: Bool
+}
+
+public struct Digest: Codable, Identifiable, Hashable, Sendable {
+    public var id: Int
+    public var sentAt: String
+    public var provider: String?
+    public var target: String?
+    public var body: String?
+    public var status: String
+    public var error: String?
+}
+
+public struct ProcessedMessage: Codable, Hashable, Sendable, Identifiable {
+    public var accountId: Int
+    public var messageId: String
+    public var processedAt: String
+    public var relevant: Bool
+    public var subject: String?
+    public var summary: String?
+    public var error: String?
+    public var email: String
+
+    public var id: String { "\(accountId)/\(messageId)" }
+}
+
+public struct CronPreview: Codable, Sendable {
+    public var valid: Bool
+    public var error: String?
+    public var next: [String]
+}
+
+public struct LLMTestResult: Codable, Sendable {
+    public var ok: Bool
+    public var seconds: Double
+    public var reply: String?
+    public var error: String?
+}
+
+public struct DigestResult: Codable, Sendable {
+    public var sent: Bool?
+    public var chars: Int?
+    public var skipped: String?
+    public var error: String?
+}
+
+public struct SyncResult: Codable, Sendable {
+    public var created: Int?
+    public var updated: Int?
+    public var deleted: Int?
+    public var errors: Int?
+    public var skipped: String?
+}
+
+// MARK: - Settings (sent back whole on save, so every field is modelled)
+
+public enum ReasoningEffort: String, Codable, CaseIterable, Sendable { case off, low, high, xhigh }
+public enum CalendarMode: String, Codable, CaseIterable, Sendable { case auto, review }
+public enum WhatsAppProvider: String, Codable, CaseIterable, Sendable {
+    case bridge
+    case cloudApi = "cloud_api"
+}
+
+public struct LLMSettings: Codable, Equatable, Sendable {
+    public var baseUrl: String
+    public var model: String
+    public var reasoningEffort: ReasoningEffort
+    public var temperature: Double
+    public var maxTokens: Int
+    public var timeoutSeconds: Double
+    public var useJsonSchema: Bool
+    public var maxEmailChars: Int
+}
+
+public struct CalendarSettings: Codable, Equatable, Sendable {
+    public var accountEmail: String
+    public var calendarId: String
+    public var mode: CalendarMode
+    public var autoConfidenceThreshold: Double
+    public var deleteOnCancel: Bool
+    public var reminderMinutes: [Int]
+    public var prefixChildName: Bool
+}
+
+public struct WhatsAppSettings: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var provider: WhatsAppProvider
+    public var bridgeUrl: String
+    public var target: String
+    public var targetName: String
+    public var cloudPhoneNumberId: String
+    public var cloudApiVersion: String
+    public var cron: String
+    public var horizonDays: Int
+    public var useLlmSummary: Bool
+    public var skipIfEmpty: Bool
+}
+
+public struct Settings: Codable, Equatable, Sendable {
+    public var timezone: String
+    public var familyContext: String
+    public var children: [String]
+    public var scanIntervalMinutes: Int
+    public var maxMessagesPerScan: Int
+    public var uiPort: Int
+    public var llm: LLMSettings
+    public var calendar: CalendarSettings
+    public var whatsapp: WhatsAppSettings
+}
+
+/// Names match the engine's secret names (snake_case on the wire).
+public struct SecretsPresent: Codable, Sendable {
+    public var llmApiKey: Bool
+    public var whatsappBridgeToken: Bool
+    public var whatsappCloudToken: Bool
+
+    public static let llmApiKeyName = "llm_api_key"
+    public static let whatsappBridgeTokenName = "whatsapp_bridge_token"
+    public static let whatsappCloudTokenName = "whatsapp_cloud_token"
+}

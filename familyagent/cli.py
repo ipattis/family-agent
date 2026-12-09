@@ -1,4 +1,8 @@
-"""Entry points: `familyagent serve | menubar | scan | digest | doctor`."""
+"""Entry points: `familyagent serve | scan | digest | doctor | token`.
+
+`serve` is the always-on engine (scheduler + local JSON API) that the native
+macOS app talks to.
+"""
 from __future__ import annotations
 
 import argparse
@@ -6,8 +10,6 @@ import json
 import logging
 import logging.handlers
 import sys
-import threading
-import webbrowser
 
 from .config import data_dir, log_dir
 
@@ -38,7 +40,7 @@ def build():
 def make_server(engine, scheduler, port: int):
     import uvicorn
 
-    from .web.app import create_app
+    from .web.api import create_app
 
     config = uvicorn.Config(create_app(engine, scheduler), host="127.0.0.1", port=port, log_level="warning")
     return uvicorn.Server(config)
@@ -48,22 +50,11 @@ def cmd_serve(args) -> None:
     db, engine, scheduler = build()
     port = args.port or engine.settings.ui_port
     scheduler.start()
-    logging.info("Family Agent UI on http://127.0.0.1:%s  (data: %s)", port, data_dir())
-    if args.open:
-        threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+    logging.info("Family Agent engine API on http://127.0.0.1:%s  (data: %s)", port, data_dir())
     try:
         make_server(engine, scheduler, port).run()
     finally:
         scheduler.shutdown()
-
-
-def cmd_menubar(args) -> None:
-    if sys.platform != "darwin":
-        sys.exit("The menu bar app only runs on macOS; use `familyagent serve`.")
-    from .menubar import run_menubar
-
-    db, engine, scheduler = build()
-    run_menubar(engine, scheduler, args.port or engine.settings.ui_port)
 
 
 def cmd_scan(args) -> None:
@@ -109,17 +100,20 @@ def cmd_doctor(args) -> None:
     sys.exit(0 if ok else 1)
 
 
+def cmd_token(args) -> None:
+    from .web.api import api_token
+
+    print(api_token())
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="familyagent", description="Family obligations agent")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd")
-    sp = sub.add_parser("serve", help="run UI + scheduler (headless)")
+    sp = sub.add_parser("serve", help="run the engine: scheduler + local API for the Mac app")
     sp.add_argument("--port", type=int)
-    sp.add_argument("--open", action="store_true", help="open the browser")
     sp.set_defaults(fn=cmd_serve)
-    sp = sub.add_parser("menubar", help="run UI + scheduler with a macOS menu bar icon")
-    sp.add_argument("--port", type=int)
-    sp.set_defaults(fn=cmd_menubar)
+    sub.add_parser("token", help="print the local API token").set_defaults(fn=cmd_token)
     sub.add_parser("scan", help="scan mail once and exit").set_defaults(fn=cmd_scan)
     sp = sub.add_parser("digest", help="send the WhatsApp digest now")
     sp.add_argument("--preview", action="store_true", help="print instead of sending")

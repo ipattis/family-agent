@@ -1,7 +1,7 @@
 """Paths and user-editable settings.
 
-Settings live in the SQLite database (one JSON row) so the web UI can edit
-them; secrets (OAuth tokens, API keys) never go here - see ``secrets.py``.
+Settings live in the SQLite database (one JSON row) so the Mac app can edit them
+through the local API. Secrets (OAuth tokens, API keys) never go here - see ``secrets.py``.
 """
 from __future__ import annotations
 

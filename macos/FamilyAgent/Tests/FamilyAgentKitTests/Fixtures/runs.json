@@ -1,0 +1,18 @@
+[
+  {
+    "detail": "{\"messages\": 3}",
+    "finished_at": "2026-12-09T20:43:26+00:00",
+    "id": 2,
+    "kind": "scan",
+    "started_at": "2026-12-09T20:43:26+00:00",
+    "status": "ok"
+  },
+  {
+    "detail": "{\"chars\": 116}",
+    "finished_at": "2026-12-09T20:43:26+00:00",
+    "id": 1,
+    "kind": "digest",
+    "started_at": "2026-12-09T20:43:26+00:00",
+    "status": "ok"
+  }
+]
