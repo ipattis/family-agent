@@ -1,0 +1,39 @@
+# Dependabot version updates: weekly pull requests that keep dependencies current.
+# Security fixes are a separate repo setting and open pull requests as soon as an
+# advisory is published, whatever this schedule says.
+# Minor and patch updates are grouped into one pull request per ecosystem; each
+# major update gets its own, since those can break things.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # APScheduler 4 is a rewrite with a different API; pyproject.toml pins <4 on purpose.
+      - dependency-name: "apscheduler"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "npm"
+    directory: "/bridge/whatsapp-bridge"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      github-actions:
+        patterns: ["*"]
