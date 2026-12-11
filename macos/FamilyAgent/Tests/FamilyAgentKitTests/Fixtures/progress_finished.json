@@ -1,0 +1,66 @@
+{
+  "account": null,
+  "account_count": 1,
+  "account_index": 1,
+  "calendar": {
+    "created": 2,
+    "deleted": 0,
+    "errors": 0,
+    "updated": 1
+  },
+  "counts": {
+    "cancelled": 0,
+    "created": 2,
+    "errors": 1,
+    "messages": 3,
+    "relevant": 2,
+    "updated": 1
+  },
+  "current_since": null,
+  "current_step": null,
+  "current_subject": null,
+  "error": null,
+  "finished_at": "2026-12-11T21:44:34+00:00",
+  "message_count": 3,
+  "message_index": 3,
+  "phase": "finished",
+  "recent": [
+    {
+      "account": "parent@example.com",
+      "cancelled": 0,
+      "created": 0,
+      "error": "Gmail said: message not found",
+      "finished_at": "2026-12-11T21:44:34+00:00",
+      "relevant": false,
+      "seconds": 0.0,
+      "subject": null,
+      "updated": 0
+    },
+    {
+      "account": "parent@example.com",
+      "cancelled": 0,
+      "created": 1,
+      "error": null,
+      "finished_at": "2026-12-11T21:44:34+00:00",
+      "relevant": true,
+      "seconds": 0.0,
+      "subject": "Permission slip due Friday",
+      "updated": 1
+    },
+    {
+      "account": "parent@example.com",
+      "cancelled": 0,
+      "created": 1,
+      "error": null,
+      "finished_at": "2026-12-11T21:44:34+00:00",
+      "relevant": true,
+      "seconds": 0.0,
+      "subject": "Practice moved to Tuesday",
+      "updated": 0
+    }
+  ],
+  "run_id": 2,
+  "running": false,
+  "seconds_per_message": 0.0,
+  "started_at": "2026-12-11T21:44:34+00:00"
+}

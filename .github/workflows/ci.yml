@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: pytest -q
+      - name: API still produces the responses the Swift tests decode
+        run: python scripts/dump_api_fixtures.py
+
+  mac-app:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: macos/FamilyAgent
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build -c release --arch arm64
+      - run: swift test
+      - run: ./build-app.sh
+      - name: App icon is bundled and readable by macOS
+        run: |
+          test -f "build/Family Agent.app/Contents/Resources/AppIcon.icns"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "build/Family Agent.app/Contents/Info.plist"
+          iconutil -c iconset -o "$RUNNER_TEMP/AppIcon.iconset" Support/AppIcon.icns
+          ls -l "$RUNNER_TEMP/AppIcon.iconset"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Family-Agent-app
+          path: macos/FamilyAgent/build/Family Agent.app
+          if-no-files-found: error
+
+  bridge:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bridge/whatsapp-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --omit=dev
+      - run: node --check index.js
