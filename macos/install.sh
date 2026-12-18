@@ -4,6 +4,8 @@
 #   ./macos/install.sh                 # engine + native app + WhatsApp bridge + oMLX/Qwen4 (recommended)
 #   ./macos/install.sh --llm llamacpp  # use llama.cpp's llama-server instead of oMLX
 #   ./macos/install.sh --llm none      # you run your own OpenAI-compatible server
+#   OMLX_PORT=8010 ./macos/install.sh  # run oMLX on another port (default 8000, or the port the
+#                                      # Langfuse tracing proxy forwards to, if it's installed)
 #
 # The engine, bridge and model server run as LaunchAgents for the logged-in user (restart on
 # crash and at login). The native "Family Agent" app is built from macos/FamilyAgent and
@@ -150,11 +152,35 @@ path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(json.dumps(data, indent=2))
 print(f"    oMLX: {model} allowed to run its tokenizer code, pinned")
 PY
+    # oMLX normally listens on 8000, the address Family Agent talks to. If the Langfuse tracing
+    # proxy (launch agent local.langfuse.omlx-proxy) is installed, it owns that port and
+    # forwards to oMLX at the OMLX_URL in its plist. oMLX then has to listen there, and Family
+    # Agent keeps using the proxy's port so its calls are traced. OMLX_PORT=... overrides.
+    CLIENT_PORT=""
+    PROXY_PLIST="$AGENTS/local.langfuse.omlx-proxy.plist"
+    if [[ -f "$PROXY_PLIST" ]]; then
+      CLIENT_PORT="$(plutil -extract EnvironmentVariables.PROXY_PORT raw -o - "$PROXY_PLIST" 2>/dev/null || echo 8000)"
+      upstream="$(plutil -extract EnvironmentVariables.OMLX_URL raw -o - "$PROXY_PLIST" 2>/dev/null || true)"
+      upstream="${upstream%/}"
+      upstream_port="${upstream##*:}"  # http://127.0.0.1:8010 -> 8010
+      if [[ -z "${OMLX_PORT:-}" ]]; then
+        OMLX_PORT="$upstream_port"
+      elif [[ "$OMLX_PORT" != "$upstream_port" ]]; then
+        echo "    WARNING: the tracing proxy forwards to $upstream, not port $OMLX_PORT."
+        echo "    Change OMLX_URL in $PROXY_PLIST to match, or Family Agent can't reach oMLX."
+      fi
+      [[ "$OMLX_PORT" =~ ^[0-9]+$ && "$CLIENT_PORT" =~ ^[0-9]+$ && "$OMLX_PORT" != "$CLIENT_PORT" ]] || {
+        echo "Can't tell which port oMLX should use behind the tracing proxy in $PROXY_PLIST"
+        echo "(oMLX port '$OMLX_PORT', proxy port '$CLIENT_PORT'). Set it, e.g. OMLX_PORT=8010 $0"; exit 1; }
+      echo "    Langfuse tracing proxy found: oMLX on :$OMLX_PORT, Family Agent uses the proxy on :$CLIENT_PORT"
+    fi
+    OMLX_PORT="${OMLX_PORT:-8000}"
+    CLIENT_PORT="${CLIENT_PORT:-$OMLX_PORT}"
     OMLX="$(command -v omlx)"
     write_agent com.familyagent.llm \
-      "<string>$OMLX</string><string>serve</string><string>--model-dir</string><string>$MODELS</string><string>--host</string><string>127.0.0.1</string><string>--port</string><string>8000</string>"
-    BASE_URL="http://127.0.0.1:8000/v1"
-    echo "    oMLX admin: http://127.0.0.1:8000/admin"
+      "<string>$OMLX</string><string>serve</string><string>--model-dir</string><string>$MODELS</string><string>--host</string><string>127.0.0.1</string><string>--port</string><string>$OMLX_PORT</string>"
+    BASE_URL="http://127.0.0.1:$CLIENT_PORT/v1"
+    echo "    oMLX admin: http://127.0.0.1:$CLIENT_PORT/admin"
     ;;
   llamacpp)
     brew list llama.cpp >/dev/null 2>&1 || brew install llama.cpp
