@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from .config import Settings
 from .db import Database, utcnow
 from .llm import LLMClient
+from .school import FAMILY_RULES, check_item, pupils, valid_intro
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +53,18 @@ def collect(db: Database, settings: Settings, today: date) -> dict:
         (since, today.isoformat()),
     )
     pending_review = db.one("SELECT COUNT(*) AS n FROM obligations WHERE status = 'proposed'")["n"]
-    return {"items": rows, "cancelled": cancelled, "pending_review": pending_review, "horizon": horizon}
+    roster = pupils(settings)
+
+    def checked(row):
+        item = dict(row)
+        return {**item, **check_item(item, roster)}
+
+    return {
+        "items": [checked(r) for r in rows],
+        "cancelled": [checked(r) for r in cancelled],
+        "pending_review": pending_review,
+        "horizon": horizon,
+    }
 
 
 def render(data: dict, settings: Settings, today: date, intro: str | None = None) -> str:
@@ -89,7 +101,7 @@ def render(data: dict, settings: Settings, today: date, intro: str | None = None
     return "\n".join(out)
 
 
-INTRO_SYSTEM_PROMPT = """You write a warm, very short heads-up (max 2 sentences, no greeting, \
+INTRO_SYSTEM_PROMPT = FAMILY_RULES + "\n\n" + """You write a warm, very short heads-up (max 2 sentences, no greeting, \
 no emoji spam) for a family WhatsApp group. Highlight the busiest day, anything unusual \
 (early dismissal, closures) and the most urgent to-do.
 
@@ -97,7 +109,7 @@ Rules:
 - Facts about the children (ages, school years/grades, classes, schools, activities) come ONLY \
 from FAMILY CONTEXT. Never work out a child's school year, class or age from an agenda item.
 - Each agenda line already names the child it belongs to ("Name: item"). Keep that child; \
-never move an item to a different child. Lines without a name are for the whole family.
+never move an item to a different child. Leave unnamed items unnamed. Omit ages and school years from the heads-up.
 - Use the children's names exactly as written in FAMILY CONTEXT and Children.
 - Do not invent anything that is not in the agenda."""
 
@@ -121,7 +133,7 @@ def llm_intro(llm: LLMClient, text: str, settings: Settings, today: date | None 
         from .llm import _THINK_RE
 
         reply = _THINK_RE.sub("", reply).strip()
-        return reply or None
+        return reply if reply and valid_intro(reply, text, pupils(settings)) else None
     except Exception as e:
         log.warning("digest intro failed, sending without it: %s", e)
         return None

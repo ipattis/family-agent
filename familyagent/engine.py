@@ -16,6 +16,7 @@ from .db import Database, utcnow
 from .extractor import Extracted, extract, fingerprint
 from .llm import LLMClient, LLMError
 from .progress import ScanProgress
+from .school import check_item, pupils
 from .whatsapp import WhatsAppSender, make_sender
 
 log = logging.getLogger(__name__)
@@ -46,27 +47,39 @@ class Engine:
         return self.db.get_settings()
 
     # ------------------------------------------------------------------ scan
-    def known_obligations(self, today: date) -> list[dict]:
+    def known_obligations(self, today: date, settings: Settings) -> list[dict]:
         rows = self.db.query(
-            "SELECT id, title, start, child, organization FROM obligations "
+            "SELECT id, title, start, child, organization, notes FROM obligations "
             "WHERE status IN ('approved', 'proposed') AND substr(start, 1, 10) >= ? "
             "ORDER BY start LIMIT 80",
             (today.isoformat(),),
         )
-        return [dict(r) for r in rows]
+        roster = pupils(settings)
+        known = []
+        for row in rows:
+            item = dict(row)
+            item.update(check_item(item, roster))
+            item.pop("notes")
+            known.append(item)
+        return known
 
     def apply(self, ex: Extracted, account_id: int | None, doc, settings: Settings) -> tuple[str, int | None]:
         """Store one extracted item. Returns (what happened, obligation id)."""
-        fp = fingerprint(ex.title, ex.start, ex.child)
-        target = None
-        if ex.existing_id:
-            target = self.db.obligation(ex.existing_id)
+        target = self.db.obligation(ex.existing_id) if ex.existing_id else None
+        fields = {k: getattr(ex, k) for k in SYNC_FIELDS}
+        fields["all_day"] = int(ex.all_day)
+        roster = pupils(settings)
+        review = None
+        if target is None and ex.action != "cancel":
+            # Resolve the child before deduplication and calendar approval.
+            fixes = check_item(fields, roster)
+            review = fixes.pop("status", None)
+            fields.update(fixes)
+        fp = fingerprint(ex.title, ex.start, fields["child"])
         if target is None:
             target = self.db.one(
                 "SELECT * FROM obligations WHERE fingerprint = ? AND status != 'rejected' ORDER BY id LIMIT 1", (fp,)
             )
-        fields = {k: getattr(ex, k) for k in SYNC_FIELDS}
-        fields["all_day"] = int(ex.all_day)
 
         if ex.action == "cancel":
             if target is None or target["status"] in ("cancelled", "rejected"):
@@ -83,15 +96,17 @@ class Engine:
             else:
                 # Same obligation mentioned again (reminder email etc.): only fill gaps.
                 changed = {k: v for k, v in fields.items() if target[k] in (None, "") and v not in (None, "")}
+            # Updates may retain an earlier child, restriction or to-do.
+            changed.update(check_item({**dict(target), **changed}, roster))
             if not changed:
                 return "duplicate", target["id"]
             changed.update({"fingerprint": fingerprint(changed.get("title", target["title"]), changed.get("start", target["start"]), changed.get("child", target["child"])), "needs_sync": 1, "confidence": max(ex.confidence, target["confidence"])})
-            if target["status"] == "cancelled":
+            if target["status"] == "cancelled" and "status" not in changed:
                 changed["status"] = "approved" if self._auto(ex, settings) else "proposed"
             self.db.update_obligation(target["id"], changed)
             return "updated", target["id"]
 
-        status = "approved" if self._auto(ex, settings) else "proposed"
+        status = review or ("approved" if self._auto(ex, settings) else "proposed")
         ob_id = self.db.insert_obligation(
             {
                 **fields,
@@ -135,7 +150,7 @@ class Engine:
                 doc = gmail.fetch_message(service, mid)
                 subject = doc.subject
                 self.progress.email_step("reading", subject)
-                result = extract(llm, doc, settings, self.known_obligations(today), today)
+                result = extract(llm, doc, settings, self.known_obligations(today, settings), today)
                 summary, relevant = result.summary, int(result.relevant)
                 stats["relevant"] += relevant
                 self.progress.email_step("saving")

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError, field_validator
 from .config import Settings
 from .emailparse import EmailDoc, IcsEvent
 from .llm import LLMClient
+from .school import FAMILY_RULES
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ OBLIGATION_SCHEMA: dict[str, Any] = {
     },
 }
 
-SYSTEM_PROMPT = """You are the scheduling assistant for a busy family. You read one email at a time \
+SYSTEM_PROMPT = FAMILY_RULES + "\n\n" + """You are the scheduling assistant for a busy family. You read one email at a time \
 and extract every concrete, dated obligation the family must act on or attend: school events, \
 early dismissals and closures, practices, games, rehearsals, recitals, lessons, appointments, \
 field trips, picture days, permission-slip / form / payment deadlines, sign-up deadlines, \
@@ -69,7 +70,11 @@ family's timezone. Format start/end as "YYYY-MM-DD" for all-day items or "YYYY-M
 (24h, local time) for timed items. If an end time is not given for a timed event, use null.
 - kind: "event" = something to attend; "deadline" = something due by a date (forms, payments, \
 RSVPs); "task" = something to do or bring on a date.
-- child: which child it concerns if you can tell (use the names from the family context), else null.
+- For school events, preserve any explicit audience at the start of notes (e.g. "Years 3 and 4 only").
+Use the matching child's name only for a unique match. Skip excluded groups. For a whole-school
+notice or multiple eligible siblings use child null and say who is included in notes. Do not
+pick the first child or assume the same child for every event in a newsletter.
+- For other events use the child's name from FAMILY CONTEXT if known, else null.
 - action_required: a short imperative if the family must do something ("Return signed slip", \
 "Pay $15 online", "Bring water bottle"), else null.
 - If the email changes or cancels an obligation listed under KNOWN OBLIGATIONS, use action \
