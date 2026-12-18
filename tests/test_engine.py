@@ -171,3 +171,25 @@ def test_scan_progress_reports_model_down():
     assert p["phase"] == "failed" and not p["running"]
     assert "model server down" in p["error"] and p["counts"]["errors"] == 1
     assert p["recent"][0]["error"] == "model server down"
+
+
+def test_digest_intro_gets_family_context():
+    eng, db, *_, llm, wa = make_engine([], [])
+    s = db.get_settings()
+    s.whatsapp.use_llm_summary = True
+    s.children = ["Monty", "Dougie"]
+    s.family_context = "Monty is in Year 3 (class 3W). Dougie is in Year 1 (Robins). Dougie is NOT in Year 3 or 4."
+    db.save_settings(s)
+    db.insert_obligation({"title": "Year 3 trip", "kind": "event", "start": f"{date.today().isoformat()}T09:00", "all_day": 0,
+                          "child": "Monty", "status": "approved", "confidence": 1})
+    llm.replies.append("<think>busy</think>Monty's Year 3 trip is today.")
+    assert eng.send_digest()["sent"]
+    system, user = llm.prompts[-1][0]["content"], llm.prompts[-1][1]["content"]
+    assert "ONLY" in system and "never move an item to a different child" in system
+    assert "Dougie is NOT in Year 3 or 4" in user
+    assert "Children: Monty, Dougie" in user
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    assert f"Today is {datetime.now(ZoneInfo(s.timezone)).date().isoformat()}" in user
+    assert "Monty: Year 3 trip" in user  # the agenda keeps the stored child label
+    assert "_Monty's Year 3 trip is today._" in wa.sent[0][1]

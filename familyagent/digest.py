@@ -89,21 +89,35 @@ def render(data: dict, settings: Settings, today: date, intro: str | None = None
     return "\n".join(out)
 
 
-def llm_intro(llm: LLMClient, text: str, settings: Settings) -> str | None:
+INTRO_SYSTEM_PROMPT = """You write a warm, very short heads-up (max 2 sentences, no greeting, \
+no emoji spam) for a family WhatsApp group. Highlight the busiest day, anything unusual \
+(early dismissal, closures) and the most urgent to-do.
+
+Rules:
+- Facts about the children (ages, school years/grades, classes, schools, activities) come ONLY \
+from FAMILY CONTEXT. Never work out a child's school year, class or age from an agenda item.
+- Each agenda line already names the child it belongs to ("Name: item"). Keep that child; \
+never move an item to a different child. Lines without a name are for the whole family.
+- Use the children's names exactly as written in FAMILY CONTEXT and Children.
+- Do not invent anything that is not in the agenda."""
+
+
+def build_intro_messages(text: str, settings: Settings, today: date) -> list[dict[str, str]]:
+    children = f"Children: {', '.join(settings.children)}\n" if settings.children else ""
+    user = (
+        f"FAMILY CONTEXT:\n{settings.family_context.strip()}\n"
+        f"{children}"
+        f"\nTimezone: {settings.timezone}. Today is {today.isoformat()} ({today.strftime('%A')}).\n\n"
+        f"AGENDA:\n{text}"
+    )
+    return [{"role": "system", "content": INTRO_SYSTEM_PROMPT}, {"role": "user", "content": user}]
+
+
+def llm_intro(llm: LLMClient, text: str, settings: Settings, today: date | None = None) -> str | None:
+    today = today or datetime.now(ZoneInfo(settings.timezone)).date()
     try:
-        reply = llm.chat(
-            [
-                {
-                    "role": "system",
-                    "content": "You write a warm, very short heads-up (max 2 sentences, no greeting, "
-                    "no emoji spam) for a family WhatsApp group, highlighting the busiest day, "
-                    "anything unusual (early dismissal, closures) and the most urgent to-do. "
-                    "Do not invent anything not in the agenda.",
-                },
-                {"role": "user", "content": text},
-            ],
-            max_tokens=200,
-        )
+        # Generous budget: with Qwen4 thinking on, reasoning tokens count against max_tokens.
+        reply = llm.chat(build_intro_messages(text, settings, today), max_tokens=800)
         from .llm import _THINK_RE
 
         reply = _THINK_RE.sub("", reply).strip()
@@ -118,7 +132,7 @@ def build_digest(db: Database, settings: Settings, llm: LLMClient | None = None,
     data = collect(db, settings, today)
     text = render(data, settings, today)
     if llm and settings.whatsapp.use_llm_summary and data["items"]:
-        intro = llm_intro(llm, text, settings)
+        intro = llm_intro(llm, text, settings, today)
         if intro:
             text = render(data, settings, today, intro=f"_{intro}_")
     return text, data
