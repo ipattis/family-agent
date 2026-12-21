@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="How Family Agent reads Gmail, updates Google Calendar and handles household data, including options to disconnect and delete data.">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#163e34">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Privacy policy | Family Agent</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--fg:#163e34;--body:#405751;--line:#d5e1d9;--note:#566c63;--green:#146147;--paper:#fcfbf6;--light:#eef3e9}
+body{margin:0;background:var(--paper);color:var(--body);font:17px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{width:min(1110px,88vw);margin:0 auto}
+h1,h2,h3,p{margin:0}h1,h2,h3,strong{color:var(--fg)}
+h1,h2{font:500 clamp(46px,5.2vw,76px)/1.05 Georgia,serif;letter-spacing:-.048em;text-wrap:balance}
+h2{font-size:clamp(32px,3.2vw,46px)}
+a{color:var(--green);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{color:#933f29}a:focus-visible{outline:3px solid #e98057;outline-offset:5px}
+header,footer,nav,.identity{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:18px;padding:23px 0;border-bottom:1px solid var(--line)}
+.identity{font-size:21px;font-weight:700;letter-spacing:-.04em;text-decoration:none;color:var(--fg);gap:8px;white-space:nowrap}
+.identity svg{width:51px;height:51px;margin-left:-5px}
+nav{gap:27px}nav a,footer{font-size:15px;font-weight:500}nav a{text-decoration:none}
+nav [aria-current]{text-decoration:underline}
+footer{margin:0;padding:29px 0 40px;flex-wrap:wrap;border-top:1px solid var(--line);border-bottom:0;color:var(--note);font-size:14px}
+.eyebrow{display:block;font-size:12px;font-weight:720;text-transform:uppercase;letter-spacing:.14em;color:var(--green)}
+.hero{display:grid;grid-template-columns:1.16fr 1fr;align-items:center;gap:7%;padding:clamp(48px,6vw,83px) 0}
+.hero h1{margin:17px 0 21px;color:var(--fg)}
+.lede{max-width:35em;font-size:clamp(18px,1.55vw,21px);line-height:1.56}
+.cta{display:inline-flex;align-items:center;gap:18px;margin-top:29px;padding:12px 21px;border-radius:12px;background:var(--fg);font-size:16px;font-weight:600;color:white;text-decoration:none}
+.cta:hover{background:#245c4e;color:#fff}
+.agenda{position:relative;background:#e6f0e4;border-radius:30px;padding:clamp(20px,3vw,40px);overflow:hidden}
+.page{background:#fffefb;box-shadow:0 12px 26px #1e574012;border:1px solid #d3e2d7;border-radius:18px;overflow:hidden}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;background:#225941;color:white;padding:19px 22px}
+.top b{font-size:21px;letter-spacing:-.04em}.top span{font-size:13px;color:#ebf6e9}
+.event{padding:18px 0;margin:0 22px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:9px 1fr;gap:14px}
+.event:last-child{border:0}.event i{display:block;width:5px;border-radius:6px;background:#d66a49}
+.event:nth-child(3) i{background:#dfa538}.event:nth-child(4) i{background:#499179}
+.event strong{display:block;font-size:18px;line-height:1.4;letter-spacing:-.02em}.event span{font-size:15px;color:var(--note)}
+.flow{border-top:1px solid var(--line);padding:48px 0 58px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:6%;margin-top:30px}
+h3{font-size:19px;letter-spacing:-.025em;margin-bottom:8px}
+.cols p,.callout p{font-size:16px;line-height:1.6}
+.callout{border-radius:18px;background:var(--light);padding:26px 30px;margin-bottom:54px}
+article{max-width:760px;margin:0 auto;padding:clamp(45px,6vw,85px) 0 48px}
+article h1{margin:12px 0 18px}article h2{font-size:clamp(27px,2.6vw,36px);letter-spacing:-.035em;margin:41px 0 16px}
+article p+p{margin-top:15px}
+article .callout{margin:30px 0;padding:22px 25px}
+article a{overflow-wrap:anywhere}
+@media(max-width:850px){.wrap{width:min(88vw,680px)}.hero,.cols{grid-template-columns:1fr;gap:36px}.cols{gap:25px}.agenda{padding:27px}.hero h1{font-size:clamp(44px,8vw,64px)}}
+@media(max-width:530px){body{font-size:16px}.identity{font-size:18px;gap:4px}.identity svg{width:43px;height:43px}header{padding:15px 0;gap:8px}nav{gap:14px}nav a{font-size:14px}nav .project{display:none}.hero{padding:39px 0}.agenda{padding:15px;border-radius:22px}.event{padding:13px 0;margin:0 16px;gap:8px}.event strong{font-size:16px}.event span{font-size:14px}.top{padding:13px 16px}.callout{padding:22px 20px}.cols{margin-top:25px}.flow{padding:36px 0}footer{gap:14px}article{padding-top:38px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<a class="identity" href="./"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4FA77A"/>
+      <stop offset="1" stop-color="#1F5A3F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.15" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="header" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FF8A65"/>
+      <stop offset="1" stop-color="#F0604A"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+    <filter id="cardShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0B2E1F" flood-opacity="0.35"/>
+    </filter>
+    <clipPath id="card">
+      <rect x="222" y="262" width="580" height="540" rx="72"/>
+    </clipPath>
+  </defs>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+
+  
+  <g filter="url(#cardShadow)">
+    <rect x="222" y="262" width="580" height="540" rx="72" fill="#FFFDF8"/>
+  </g>
+  <g clip-path="url(#card)">
+    <rect x="222" y="262" width="580" height="138" fill="url(#header)"/>
+
+    
+    <g>
+      <circle cx="404" cy="500" r="56" fill="#2F6F4F"/>
+      <rect x="318" y="572" width="172" height="280" rx="86" fill="#2F6F4F"/>
+      <circle cx="620" cy="500" r="56" fill="#4FA77A"/>
+      <rect x="534" y="572" width="172" height="280" rx="86" fill="#4FA77A"/>
+      <circle cx="512" cy="596" r="44" fill="#F5A623" stroke="#FFFDF8" stroke-width="12"/>
+      <rect x="444" y="652" width="136" height="220" rx="68" fill="#F5A623" stroke="#FFFDF8" stroke-width="12"/>
+    </g>
+  </g>
+
+  
+  <rect x="352" y="222" width="46" height="98" rx="23" fill="#1F4A35"/>
+  <rect x="626" y="222" width="46" height="98" rx="23" fill="#1F4A35"/>
+  <rect x="358" y="228" width="12" height="80" rx="6" fill="#FFFFFF" opacity="0.25"/>
+  <rect x="632" y="228" width="12" height="80" rx="6" fill="#FFFFFF" opacity="0.25"/>
+
+  
+  <g filter="url(#cardShadow)">
+    <circle cx="772" cy="772" r="104" fill="#FFFFFF"/>
+  </g>
+  <circle cx="772" cy="772" r="84" fill="#25A35A"/>
+  <path d="M728 774 L760 806 L820 742" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+Family Agent</a>
+<nav aria-label="Main navigation"><a class="project" href="https://github.com/ipattis/family-agent">Source code</a><a href="privacy.html" aria-current="page">Privacy policy</a></nav>
+</header>
+<main>
+<article>
+<span class="eyebrow">Family Agent · 21 December 2026</span>
+<h1>Privacy policy</h1>
+<p class="lede">Family Agent helps a household turn messages into a shared schedule. The person who sets up the Mac manages its connected accounts, calendar and optional notifications.</p>
+<div class="callout">
+<p><strong>Before you connect an inbox</strong>, check who can use the Mac, which Gmail filters are active, who can see the calendar and which chat receives the digest. Ask the household administrator which services they have enabled.</p>
+</div>
+<h2>What the app reads and why</h2>
+<p><strong>Gmail.</strong> The app checks the email address to confirm account ownership. It searches for messages and reads matching headers, text and supported attachments, including PDF files and calendar invitations, to identify dates, attendees, locations and tasks. Gmail access is read-only. Search filters limit what the app requests, but Google’s permission covers the entire mailbox.</p>
+<p><strong>Google Calendar.</strong> The app lists calendars so the administrator can choose a destination. It uses event access to add, update and, when configured, remove events it created. Event details can include names, times, locations, tasks, notes and a reference to the source email. People who can see the calendar may see those details.</p>
+<p><strong>Household information.</strong> The model uses names, school and activity information supplied by the household and earlier schedule entries to match messages to the right people. Results can be wrong. Check important dates against the original message.</p>
+<h2>Where data goes</h2>
+<p><strong>On the Mac.</strong> Family Agent runs the model locally by default. Its database stores account settings, message identifiers, subjects, summaries, event details, scan results and digest history. It does not archive full message bodies or attachment files in that database. Diagnostic logs, model caches and tracing services may contain message text or model output. A different model server or proxy configured by the administrator receives the prompts it processes.</p>
+<p><strong>Google and Composio.</strong> Direct connections communicate with Google. For a service connected through Composio, Composio stores authorization tokens and processes requests and responses. Depending on the connection, these can include message bodies, attachments or calendar data. Its <a href="https://docs.composio.dev/docs/security/data-retention">standard log retention</a> can last up to one year.</p>
+<p><strong>Optional notifications.</strong> When enabled, WhatsApp and the chosen recipients receive the agenda. Optional Pushover alerts report delivery status. These providers and recipients may retain their own copies. The app does not send the full source emails to the family chat.</p>
+<p>Family Agent uses Google information for these requested scheduling features. It does not sell this data, use it for advertising or use it to train general AI models. Its use and transfer of information received from Google APIs follow the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<h2>Protection and retention</h2>
+<p>The Mac app stores direct Google tokens and service keys in macOS Keychain. Its local interface requires a token, and the app uses HTTPS for Google and Composio. The database and log files are accessible to people who have access to the Mac account. The administrator should protect the Mac account, enable disk encryption and restrict calendar and chat access.</p>
+<p>Local schedule and digest records remain until the administrator removes them. Disconnecting an account removes the local sign-in, message history and search filters. Existing schedule entries, past digests, logs, backups and copies already shared can remain.</p>
+<h2>Stop access or request deletion</h2>
+<p>Remove access under <a href="https://myaccount.google.com/connections">Google Account connections</a>. Ask the household administrator to disconnect the inbox in Family Agent and remove its connection in Composio if used. To remove stored or shared records, ask them to delete the relevant local data and calendar entries and review logs, backups and messages with the services involved. Revoking access does not recall copies already delivered.</p>
+<p>For help or a deletion request, contact the person who invited you or use the support email shown on the Google consent screen. Please keep private family information out of public issue reports.</p>
+<h2>About this website</h2>
+<p>These pages have no sign-in form, advertising or analytics scripts. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages</a> hosts them and logs visitor IP addresses for security.</p>
+</article>
+</main>
+<footer><span>Family Agent · An independent macOS project</span>
+<nav aria-label="Footer"><a href="./">Home</a><a href="privacy.html">Privacy policy</a><a href="https://github.com/ipattis/family-agent">GitHub</a></nav></footer>
+</div>
+</body></html>
