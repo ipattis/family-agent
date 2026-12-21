@@ -9,12 +9,7 @@
   },
   "next_digest": null,
   "next_scan": null,
-  "problems": [
-    {
-      "section": "accounts",
-      "text": "Add your Google OAuth client"
-    }
-  ],
+  "problems": [],
   "review_count": 1,
   "sync_error_count": 0,
   "upcoming_count": 2,

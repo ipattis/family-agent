@@ -37,12 +37,108 @@ final class DecodingTests: XCTestCase {
         let settings = try APIClient.makeDecoder().decode(AgentSettings.self, from: raw)
         XCTAssertEqual(settings.children, ["Ava", "Leo"])
         XCTAssertEqual(settings.whatsapp.provider, .bridge)
+        XCTAssertEqual(settings.whatsapp.pushProvider, .ntfy)
+        XCTAssertEqual(settings.whatsapp.pushEnabled, false)
+        XCTAssertNil(settings.whatsapp.activePushProvider)
+        XCTAssertEqual(settings.whatsapp.pushoverEnabled, false)
 
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let reencoded = try JSONSerialization.jsonObject(with: encoder.encode(settings)) as? NSDictionary
         let original = try JSONSerialization.jsonObject(with: raw) as? NSDictionary
         XCTAssertEqual(reencoded, original, "Settings must round-trip losslessly because PUT replaces them whole")
+    }
+
+    func testPhoneAlertsUseSeparateCredentialsAndPreserveDeliveryOutcome() throws {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let decoder = APIClient.makeDecoder()
+        let draft = APIClient.PushTestInput(appToken: "draft-token", userKey: "")
+        let payload = try JSONSerialization.jsonObject(with: encoder.encode(draft)) as? [String: String]
+        XCTAssertEqual(payload, ["app_token": "draft-token", "user_key": ""])
+        let secrets: SecretsPresent = try fixture("secrets")
+        XCTAssertEqual(secrets.pushoverUserKey, false)
+        XCTAssertEqual(secrets.pushoverAppToken, false)
+
+        var settings: AgentSettings = try fixture("settings")
+        settings.whatsapp.pushEnabled = true
+        XCTAssertEqual(settings.whatsapp.activePushProvider, .ntfy)
+        let ntfy = try encoder.encode(settings)
+        XCTAssertEqual(try decoder.decode(AgentSettings.self, from: ntfy), settings)
+        XCTAssertFalse(String(decoding: ntfy, as: UTF8.self).contains("topic"))
+        settings.whatsapp.pushProvider = .pushover
+        settings.whatsapp.pushoverEnabled = true
+        XCTAssertEqual(settings.whatsapp.activePushProvider, .pushover)
+        let saved = try encoder.encode(settings)
+        XCTAssertEqual(try decoder.decode(AgentSettings.self, from: saved), settings)
+        let json = String(decoding: saved, as: UTF8.self)
+        XCTAssertFalse(json.contains(SecretsPresent.pushoverAppTokenName))
+        XCTAssertFalse(json.contains(SecretsPresent.pushoverUserKeyName))
+
+        let warning = #"{"sent":true,"chars":200,"push_sent":false,"push_error":"Check the keys."}"#
+        let result = try decoder.decode(DigestResult.self, from: Data(warning.utf8))
+        XCTAssertEqual(result.sent, true)
+        XCTAssertEqual(result.pushSent, false)
+        XCTAssertEqual(result.pushError, "Check the keys.")
+        XCTAssertNil(result.error)
+    }
+
+    func testOlderEngineWithoutPhoneAlerts() throws {
+        let decoder = APIClient.makeDecoder()
+        let oldSecrets = #"{"llm_api_key":false,"whatsapp_bridge_token":true,"whatsapp_cloud_token":false}"#
+        let secrets = try decoder.decode(SecretsPresent.self, from: Data(oldSecrets.utf8))
+        XCTAssertNil(secrets.pushoverAppToken)
+        XCTAssertNil(secrets.pushoverUserKey)
+        let sent = try decoder.decode(DigestResult.self, from: Data(#"{"sent":true,"chars":20}"#.utf8))
+        XCTAssertNil(sent.pushSent)
+        XCTAssertNil(sent.pushError)
+        let settings: AgentSettings = try fixture("settings")
+        var old = settings.whatsapp
+        old.pushEnabled = nil
+        old.pushProvider = nil
+        old.pushoverEnabled = true
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let legacy = try decoder.decode(WhatsAppSettings.self, from: encoder.encode(old))
+        XCTAssertNil(legacy.pushProvider)
+        XCTAssertNil(legacy.pushEnabled)
+        XCTAssertEqual(legacy.pushoverEnabled, true)
+        old.pushoverEnabled = nil
+        XCTAssertNil(try decoder.decode(WhatsAppSettings.self, from: encoder.encode(old)).pushoverEnabled)
+    }
+
+    func testModelConnectionUsesJustTheDraftModelAndKey() throws {
+        let saved: AgentSettings = try fixture("settings")
+        var draft = saved.llm
+        draft.model = "draft-model"
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        func payload(_ key: String) throws -> [String: Any] {
+            let data = try encoder.encode(APIClient.ModelTestInput(settings: draft, apiKey: key))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        let body = try payload(" trial-key\n")
+        XCTAssertEqual(Set(body.keys), ["settings", "api_key"])
+        XCTAssertEqual(body["api_key"] as? String, "trial-key")
+        let settings = try XCTUnwrap(body["settings"] as? [String: Any])
+        XCTAssertEqual(settings["model"] as? String, "draft-model")
+        XCTAssertNil(settings["family_context"])
+        XCTAssertNil(try payload("   ")["api_key"])
+    }
+
+    func testManagedConnectionChoiceIsPerService() throws {
+        let data: AccountsResponse = try fixture("accounts")
+        XCTAssertEqual(data.hasComposioKey, false)
+        var account = try XCTUnwrap(data.accounts.first)
+        XCTAssertFalse(account.usesComposio)
+        account.composioGmail = true
+        XCTAssertTrue(account.usesComposio)
+        XCTAssertEqual(account.composioCalendar, false)
+        let json = #"{"url":"https://connect.composio.dev/link/ln_test","ticket":"local_test"}"#
+        let link = try APIClient.makeDecoder().decode(ComposioLink.self, from: Data(json.utf8))
+        XCTAssertEqual(link.url.host, "connect.composio.dev")
+        XCTAssertEqual(link.ticket, "local_test")
+        XCTAssertEqual(GoogleService.calendar.rawValue, "googlecalendar")
     }
 
     func testOtherEndpoints() throws {
@@ -91,9 +187,28 @@ final class DecodingTests: XCTestCase {
         XCTAssertNil(done.secondsRemaining)
         XCTAssertEqual(done.counts.messages, 3)
         XCTAssertEqual(done.counts.errors, 1)
+        XCTAssertEqual(done.messageErrorCount, 1)
+        XCTAssertFalse(done.allSearchesFailed)
         XCTAssertEqual(done.counts.changes, 3)
         XCTAssertEqual(done.calendar?.created, 2)
         XCTAssertEqual(done.recent.map(\.outcome), ["Error: Gmail said: message not found", "1 new, 1 updated", "1 new"])
+    }
+
+    func testFailedGmailLookupIsNotAnEmptyInboxOrMessageError() throws {
+        var p: ScanProgress = try fixture("progress_auth_failed")
+        XCTAssertEqual(p.phase, "failed")
+        XCTAssertEqual(p.counts.messages, 0)
+        XCTAssertEqual(p.counts.errors, 1)
+        XCTAssertEqual(p.failedSearchCount, 1)
+        XCTAssertTrue(p.allSearchesFailed)
+        XCTAssertEqual(p.messageErrorCount, 0)
+        XCTAssertTrue(try XCTUnwrap(p.error).contains("Reconnect"))
+        XCTAssertNotNil(p.calendar?.skipped)
+
+        p.accountCount = 2
+        p.counts.errors = 2
+        XCTAssertFalse(p.allSearchesFailed)
+        XCTAssertEqual(p.messageErrorCount, 1)
     }
 
     func testScanProgressTimeRemaining() throws {
@@ -104,6 +219,28 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(p.secondsRemaining, 75)
         p.phase = "calendar"
         XCTAssertNil(p.secondsRemaining)
+    }
+
+    func testCalendarAndGmailFailuresAreCountedSeparately() throws {
+        var p: ScanProgress = try fixture("progress_finished")
+        p.calendar?.errors = 1
+        p.counts.errors = 1
+        XCTAssertEqual(p.failedSearchCount, 0)
+        XCTAssertEqual(p.messageErrorCount, 0)
+        p.counts.errors = 3
+        p.findingErrors = 1
+        XCTAssertEqual(p.messageErrorCount, 1)
+    }
+
+    func testSharedSessionKeepsAllSelectedNames() {
+        XCTAssertEqual(ChildSelection.preferredName("Sam (Samuel)"), "Sam")
+        XCTAssertEqual(ChildSelection.names("Alex & Sam (Samuel)"), ["Alex", "Sam"])
+        let group = ChildSelection.setting("Sam", selected: true, in: "Alex")
+        XCTAssertEqual(group, "Alex and Sam")
+        XCTAssertEqual(ChildSelection.setting("Alex", selected: true, in: group), group)
+        XCTAssertEqual(ChildSelection.setting("Jo", selected: true, in: group), "Alex, Sam and Jo")
+        XCTAssertEqual(ChildSelection.setting("Alex", selected: false, in: group), "Sam")
+        XCTAssertEqual(ChildSelection.setting("Sam", selected: false, in: "Sam"), "")
     }
 
     func testObligationInputEncodesSnakeCaseAndOmitsNils() throws {

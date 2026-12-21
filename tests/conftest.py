@@ -98,7 +98,15 @@ class FakeCalendar:
         ev = self.events_store.get(eventId)
         if ev is None:
             return _Exec({"id": eventId, "status": "cancelled"})
-        ev.update(body)
+        # Calendar PATCH merges start/end one field at a time. Sending a
+        # new time cannot implicitly remove an existing all-day date.
+        merged = dict(body)
+        for key in ("start", "end"):
+            if key in body:
+                merged[key] = {k: v for k, v in {**ev[key], **body[key]}.items() if v is not None}
+                if ("date" in merged[key]) == ("dateTime" in merged[key]):
+                    return _Exec(ValueError(f"Invalid {key} time."))
+        ev.update(merged)
         return _Exec(ev)
 
     def delete(self, calendarId, eventId):

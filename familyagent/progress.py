@@ -29,6 +29,7 @@ def _blank() -> dict:
         "account": None,
         "account_index": 0,  # 1-based position of the account being scanned
         "account_count": 0,
+        "finding_errors": 0,  # accounts whose mail could not be listed
         "message_index": 0,  # emails finished in the current account
         "message_count": 0,  # new emails found in the current account
         "current_subject": None,
@@ -101,13 +102,24 @@ class ScanProgress:
             s.update(current_subject=None, current_step=None, current_since=None)
 
     def account_failed(self, email: str, error: str) -> None:
-        self._set(error=f"{email}: {error}"[:500])
+        with self._lock:
+            # A failed lookup never reaches email_done. A failure while reading
+            # (e.g. the model going offline) is already counted there.
+            if self._s["phase"] == "finding":
+                self._s["finding_errors"] += 1
+                self._s["counts"]["errors"] += 1
+            self._s["error"] = f"{email}: {error}"[:500]
 
     def calendar(self) -> None:
         self._set(phase="calendar", account=None, current_subject=None, current_step=None, current_since=None)
 
     def calendar_done(self, result: dict) -> None:
-        self._set(calendar=result)
+        with self._lock:
+            self._s["calendar"] = result
+            self._s["counts"]["errors"] += result.get("errors", 0)
+            if result.get("error"):
+                prior = self._s["error"]
+                self._s["error"] = " ".join(filter(None, (prior, result["error"])))[:500]
 
     def end(self, ok: bool, error: str | None = None) -> None:
         with self._lock:

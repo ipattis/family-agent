@@ -58,6 +58,9 @@ struct SettingsView: View {
                         if let r = testResult {
                             if r.ok {
                                 Label("Answered in \(r.seconds, specifier: "%.1f")s", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                                if s.wrappedValue.llm != model.settings?.llm || !llmKey.isEmpty {
+                                    Text("Choose Save to use this connection.").font(.caption)
+                                }
                             } else {
                                 Label(r.error ?? "Failed", systemImage: "xmark.octagon.fill").foregroundStyle(.red).lineLimit(3)
                             }
@@ -86,7 +89,7 @@ struct SettingsView: View {
                 }
                 Section {
                     HStack {
-                        Button("Revert") { load() }.disabled(!dirty)
+                        Button("Revert") { load() }.disabled(!dirty && llmKey.isEmpty)
                         Spacer()
                         Button("Save") { Task { await save() } }
                             .keyboardShortcut("s")
@@ -100,6 +103,8 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .onChange(of: draft?.llm) { _, _ in testResult = nil }
+        .onChange(of: llmKey) { _, _ in testResult = nil }
         .task {
             if model.settings == nil { await model.reloadSettings() }
             load()
@@ -119,6 +124,7 @@ struct SettingsView: View {
     }
 
     private func load() {
+        llmKey = ""
         draft = model.settings
         childrenText = model.settings?.children.joined(separator: ", ") ?? ""
     }
@@ -126,19 +132,35 @@ struct SettingsView: View {
     private func save() async {
         guard var d = draft else { return }
         d.children = parsedChildren
-        if !llmKey.isEmpty {
-            await model.perform(refreshAfter: false) { try await model.api.setSecret(SecretsPresent.llmApiKeyName, llmKey) }
+        let key = llmKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty {
+            do {
+                try await model.api.setSecret(SecretsPresent.llmApiKeyName, key)
+            } catch {
+                model.show(error)
+                return
+            }
             llmKey = ""
             secrets = try? await model.api.secretsPresent()
+            if !dirty {
+                model.flash("Model API key saved.")
+                return
+            }
         }
         if await model.saveSettings(d) { load() }
     }
 
     private func test() async {
+        guard let settings = draft?.llm else { return }
+        let key = llmKey
+        testResult = nil
         testing = true
         defer { testing = false }
-        if dirty { await save() }
-        do { testResult = try await model.api.testLLM() } catch { model.show(error) }
+        do {
+            let result = try await model.api.testLLM(settings: settings, apiKey: key)
+            guard settings == draft?.llm, key == llmKey else { return }
+            testResult = result
+        } catch { model.show(error) }
     }
 }
 
@@ -174,9 +196,11 @@ struct ActivityView: View {
                         if m.relevant { Image(systemName: "checkmark") }
                     }
                     .width(60)
-                    TableColumn("Model summary / error") { m in
-                        Text(m.error ?? m.summary ?? "").foregroundStyle(m.error == nil ? Color.secondary : Color.red).lineLimit(2)
+                    TableColumn("Summary / error") { m in
+                        Text(m.error ?? m.summary ?? "").foregroundStyle(m.error == nil ? Color.secondary : Color.red)
+                            .lineLimit(3).help(m.error ?? m.summary ?? "")
                     }
+                    .width(min: 220, ideal: 360)
                 }
             } else {
                 Table(runs) {

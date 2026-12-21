@@ -30,6 +30,17 @@ CREATE TABLE IF NOT EXISTS accounts (
     created_at TEXT NOT NULL
 );
 
+-- A provider is chosen separately for each inbox and calendar. Existing
+-- direct Google accounts require no migration. This table holds no tokens.
+CREATE TABLE IF NOT EXISTS composio_connections (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    toolkit TEXT NOT NULL CHECK(toolkit IN ('gmail', 'googlecalendar')),
+    owner TEXT NOT NULL,
+    config_id TEXT NOT NULL,
+    connection_id TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (account_id, toolkit)
+);
+
 CREATE TABLE IF NOT EXISTS processed_messages (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     message_id TEXT NOT NULL,
@@ -75,7 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_obligations_fp ON obligations(fingerprint);
 
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,             -- scan | sync | digest
+    kind TEXT NOT NULL,             -- scan | sync | digest | push
     started_at TEXT NOT NULL,
     finished_at TEXT,
     status TEXT NOT NULL DEFAULT 'running',

@@ -11,10 +11,12 @@ import os
 import threading
 from typing import Any
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 from .config import oauth_client_path
 from .secrets import delete_secret, get_secret, set_secret
@@ -38,6 +40,24 @@ class NotConfigured(RuntimeError):
     pass
 
 
+RECONNECT_MESSAGE = "Google sign-in is no longer valid. Choose Reconnect in Gmail Accounts, then Scan Mail."
+
+
+def needs_reconnect(error: Exception | str | None) -> bool:
+    """Recognize rejected credentials, including errors stored by older engines."""
+    if isinstance(error, HttpError):
+        return error.status_code == 401
+    if not isinstance(error, (str, RefreshError, NotConfigured)):
+        return False
+    text = str(error)
+    return (
+        text == RECONNECT_MESSAGE
+        or "invalid_grant" in text
+        or "Token has been expired or revoked" in text
+        or text.startswith("No stored Google token")
+    )
+
+
 def client_config() -> dict[str, Any]:
     p = oauth_client_path()
     if not p.exists():
@@ -49,6 +69,9 @@ def save_client_config(raw: bytes) -> None:
     data = json.loads(raw)
     if "installed" not in data and "web" not in data:
         raise ValueError("Not a Google OAuth client file (expected an 'installed' key).")
+    if "web" in data and any(str(uri).startswith("https://backend.composio.dev/")
+                             for uri in data["web"].get("redirect_uris", [])):
+        raise ValueError("Use Set Up Gmail under Composio for this web client. The direct client is unchanged.")
     p = oauth_client_path()
     p.write_bytes(raw)
     os.chmod(p, 0o600)

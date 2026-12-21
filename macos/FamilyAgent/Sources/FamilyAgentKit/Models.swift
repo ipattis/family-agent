@@ -53,6 +53,30 @@ public struct Obligation: Codable, Identifiable, Hashable, Sendable {
     public var day: String { String(start.prefix(10)) }
 }
 
+/// Keep all children for a shared session on a single calendar event.
+public enum ChildSelection {
+    public static func preferredName(_ entry: String) -> String {
+        String(entry.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)
+    }
+
+    public static func names(_ label: String) -> [String] {
+        label.replacingOccurrences(of: " and ", with: ",", options: .caseInsensitive)
+            .replacingOccurrences(of: "&", with: ",")
+            .split(separator: ",").map { preferredName(String($0)) }.filter { !$0.isEmpty }
+    }
+
+    public static func setting(_ name: String, selected: Bool, in label: String) -> String {
+        var kids = names(label)
+        if selected {
+            if !kids.contains(name) { kids.append(name) }
+        } else {
+            kids.removeAll { $0 == name }
+        }
+        guard kids.count > 1, let last = kids.popLast() else { return kids.first ?? "" }
+        return kids.joined(separator: ", ") + " and " + last
+    }
+}
+
 /// Body for creating or editing an obligation.
 public struct ObligationInput: Codable, Sendable, Equatable {
     public var title: String
@@ -129,11 +153,28 @@ public struct Account: Codable, Identifiable, Hashable, Sendable {
     public var lookbackDays: Int
     public var lastScanAt: String?
     public var lastError: String?
+    public var composioGmail: Bool?
+    public var composioCalendar: Bool?
+
+    public var usesComposio: Bool { composioGmail == true || composioCalendar == true }
 }
 
 public struct AccountsResponse: Codable, Sendable {
     public var hasOauthClient: Bool
+    public var hasComposioKey: Bool?
     public var accounts: [Account]
+}
+
+public enum GoogleService: String, Encodable, Sendable {
+    case gmail
+    case calendar = "googlecalendar"
+
+    public var title: String { self == .gmail ? "Gmail" : "Calendar" }
+}
+
+public struct ComposioLink: Decodable, Sendable {
+    public let url: URL
+    public let ticket: String
 }
 
 public struct AccountPatch: Codable, Sendable {
@@ -215,6 +256,8 @@ public struct DigestResult: Codable, Sendable {
     public var chars: Int?
     public var skipped: String?
     public var error: String?
+    public var pushSent: Bool?
+    public var pushError: String?
 }
 
 public struct SyncResult: Codable, Equatable, Sendable {
@@ -268,6 +311,7 @@ public struct ScanProgress: Codable, Equatable, Sendable {
     public var account: String?
     public var accountIndex: Int
     public var accountCount: Int
+    public var findingErrors: Int?  // absent on older engines
     public var messageIndex: Int
     public var messageCount: Int
     public var currentSubject: String?
@@ -279,6 +323,10 @@ public struct ScanProgress: Codable, Equatable, Sendable {
     public var calendar: SyncResult?
     public var recent: [RecentEmail]
     public var error: String?
+
+    public var failedSearchCount: Int { findingErrors ?? 0 }
+    public var allSearchesFailed: Bool { accountCount > 0 && failedSearchCount == accountCount }
+    public var messageErrorCount: Int { max(0, counts.errors - failedSearchCount - (calendar?.errors ?? 0)) }
 
     /// Share of the current account's new emails already read, when there are any.
     public var fraction: Double? {
@@ -301,6 +349,8 @@ public enum WhatsAppProvider: String, Codable, CaseIterable, Sendable {
     case bridge
     case cloudApi = "cloud_api"
 }
+
+public enum PushProvider: String, Codable, Sendable { case ntfy, pushover }
 
 public struct LLMSettings: Codable, Equatable, Sendable {
     public var baseUrl: String
@@ -335,6 +385,13 @@ public struct WhatsAppSettings: Codable, Equatable, Sendable {
     public var horizonDays: Int
     public var useLlmSummary: Bool
     public var skipIfEmpty: Bool
+    public var pushEnabled: Bool?  // absent until an older engine is restarted
+    public var pushProvider: PushProvider?
+    public var pushoverEnabled: Bool?  // preserve the toggle when saving against a Pushover-only engine
+
+    public var activePushProvider: PushProvider? {
+        pushEnabled == true ? pushProvider : nil
+    }
 }
 
 public struct AgentSettings: Codable, Equatable, Sendable {
@@ -354,8 +411,12 @@ public struct SecretsPresent: Codable, Sendable {
     public var llmApiKey: Bool
     public var whatsappBridgeToken: Bool
     public var whatsappCloudToken: Bool
+    public var pushoverAppToken: Bool?
+    public var pushoverUserKey: Bool?
 
     public static let llmApiKeyName = "llm_api_key"
     public static let whatsappBridgeTokenName = "whatsapp_bridge_token"
     public static let whatsappCloudTokenName = "whatsapp_cloud_token"
+    public static let pushoverAppTokenName = "pushover_app_token"
+    public static let pushoverUserKeyName = "pushover_user_key"
 }

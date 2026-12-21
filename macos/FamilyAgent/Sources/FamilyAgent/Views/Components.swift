@@ -27,12 +27,17 @@ enum Fmt {
     }()
 
     /// Obligation times are wall-clock in the family timezone, which on this Mac is normally the local zone.
-    static func when(_ ob: Obligation) -> String {
+    static func when(_ ob: Obligation, showDate: Bool = true) -> String {
         guard let d = ob.startDate else { return ob.start }
-        var s = shortDay.string(from: d)
-        if !ob.allDay { s += " · " + time.string(from: d) }
-        if let e = ob.endDate, ob.end?.prefix(10) != ob.start.prefix(10) {
-            s += " → " + shortDay.string(from: e)
+        var s = showDate ? shortDay.string(from: d) : (ob.allDay ? "All day" : "")
+        if !ob.allDay { s += (showDate ? " · " : "") + time.string(from: d) }
+        if let e = ob.endDate, e > d {
+            if ob.end?.prefix(10) != ob.start.prefix(10) {
+                s += " → " + shortDay.string(from: e)
+                if !ob.allDay, ob.end?.contains("T") == true { s += " · " + time.string(from: e) }
+            } else if !ob.allDay {
+                s += "–" + time.string(from: e)
+            }
         }
         return s
     }
@@ -100,7 +105,7 @@ struct ObligationRow: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    Label(showDate ? Fmt.when(ob) : timeOnly, systemImage: "clock")
+                    Label(Fmt.when(ob, showDate: showDate), systemImage: "clock")
                     if let loc = ob.location, !loc.isEmpty { Label(loc, systemImage: "mappin") }
                 }
                 .font(.caption).foregroundStyle(.secondary)
@@ -137,11 +142,6 @@ struct ObligationRow: View {
             .disabled(model.isBusy)
         }
         .padding(.vertical, 4)
-    }
-
-    private var timeOnly: String {
-        guard !ob.allDay, let d = ob.startDate else { return "All day" }
-        return Fmt.time.string(from: d)
     }
 }
 

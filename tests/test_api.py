@@ -1,5 +1,6 @@
 import json
 
+import httpx
 from fastapi.testclient import TestClient
 
 from familyagent.db import Database
@@ -46,6 +47,98 @@ def test_status_lists_setup_problems():
     st = c.get("/api/status").json()
     sections = {p["section"] for p in st["problems"]}
     assert {"accounts", "calendar"} <= sections and st["review_count"] == 0
+
+
+def test_try_model_key_without_replacing_working_credentials(monkeypatch):
+    from familyagent.llm import LLMClient, MODEL_ACCESS_ERROR
+    from familyagent.secrets import get_secret, set_secret
+
+    c, db, _ = client()
+    saved = db.get_settings().llm.model_dump()
+    set_secret("llm_api_key", "saved-key")
+    calls = []
+
+    def handler(request):
+        key = request.headers.get("authorization")
+        calls.append((request.url.host, key, json.loads(request.content)["model"]))
+        if key == "Bearer saved-key":
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok":true,"model":"demo"}'}}]})
+        return httpx.Response(401, json={"error": "rejected credentials", "private": key})
+
+    monkeypatch.setattr("familyagent.web.api.LLMClient",
+                        lambda s, **kwargs: LLMClient(s, httpx.MockTransport(handler), **kwargs))
+    response = c.post("/api/llm/test", json={"settings": saved, "api_key": " trial-key "})
+    assert not response.json()["ok"] and response.json()["error"] == MODEL_ACCESS_ERROR
+    assert "trial-key" not in response.text and calls[-1][1] == "Bearer trial-key"
+    assert get_secret("llm_api_key") == "saved-key"
+    assert c.post("/api/llm/test").json()["ok"]
+    assert c.post("/api/llm/test", json={"settings": saved}).json()["ok"]
+    other = {**saved, "base_url": "http://example.invalid/v1", "model": "new-model"}
+    assert not c.post("/api/llm/test", json={"settings": other}).json()["ok"]
+    assert calls[-1] == ("example.invalid", None, "new-model")
+    assert db.get_settings().llm.model_dump() == saved
+
+
+def test_model_access_error_points_to_settings_and_recovers_the_whole_queue():
+    from familyagent.llm import LLMClient, MODEL_ACCESS_ERROR
+    from familyagent.secrets import set_secret
+    from .conftest import FakeGmail, gmail_message
+
+    db = Database()
+    configure_calendar(db)
+    acct = db.add_account("p@x")
+    gmail = FakeGmail([gmail_message(f"m{i}", "Newsletter", "No dates") for i in range(3)])
+
+    def handler(request):
+        if request.headers.get("authorization") != "Bearer restored":
+            return httpx.Response(401, json={"error": "API key required", "detail": "private error details"})
+        content = json.dumps({"relevant": False, "summary": "", "obligations": []})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    engine = Engine(db, gmail_factory=lambda _: gmail, calendar_factory=lambda _: FakeCalendar(),
+                    llm_factory=lambda s: LLMClient(s.llm, httpx.MockTransport(handler)))
+    c = TestClient(create_app(engine, token=TOKEN), headers=H)
+    first = engine.scan_all()
+    assert first["errors"] == 1 and "private error details" not in json.dumps(first)
+    assert not db.query("SELECT * FROM processed_messages") and not db.account(acct)["last_scan_at"]
+    assert c.get("/api/status").json()["problems"] == [{"section": "settings", "text": MODEL_ACCESS_ERROR}]
+    p = c.get("/api/progress").json()
+    assert p["phase"] == "failed" and p["finding_errors"] == 0 and p["calendar"]["errors"] == 0
+    assert "Reconnect" not in p["error"] and "Local model" in p["error"]
+    set_secret("llm_api_key", "restored")
+    retry = engine.scan_all()
+    assert retry["messages"] == 3 and retry["errors"] == 0
+    assert db.one("SELECT COUNT(*) FROM processed_messages WHERE error IS NULL")[0] == 3
+    assert not c.get("/api/status").json()["problems"]
+
+
+def test_reconnect_clears_only_auth_warning_and_keeps_scan_history(monkeypatch):
+    c, db, _ = client()
+    email = "parent@example.com"
+    acct = db.add_account(email)
+    previous = "2026-04-01T12:00:00+00:00"
+    db.execute("UPDATE accounts SET last_scan_at=?, last_error=? WHERE id=?",
+               (previous, "invalid_grant: Token has been expired or revoked.", acct))
+    db.execute("INSERT INTO processed_messages (account_id, message_id, processed_at) VALUES (?, 'm1', ?)",
+               (acct, previous))
+
+    def notices():
+        return [p["text"] for p in c.get("/api/status").json()["problems"] if p["section"] == "accounts"]
+
+    assert any(email in msg and "Reconnect" in msg for msg in notices())
+    assert "Reconnect" in c.get("/api/accounts").json()["accounts"][0]["last_error"]
+    c.get("/oauth/callback?error=access_denied")
+    assert db.account(acct)["last_error"] is not None
+    monkeypatch.setattr("familyagent.google_auth.finish_flow", lambda *_: email)
+    assert "Scan Mail" in c.get("/oauth/callback?state=test").text
+    assert not any(email in msg for msg in notices())
+    assert db.account(acct)["last_error"] is None
+    assert db.account(acct)["last_scan_at"] == previous
+    assert db.one("SELECT message_id FROM processed_messages WHERE account_id=?", (acct,))["message_id"] == "m1"
+
+    db.execute("UPDATE accounts SET last_error='Model offline' WHERE id=?", (acct,))
+    c.get("/oauth/callback?state=test")
+    assert db.account(acct)["last_error"] == "Model offline"
 
 
 def test_obligation_crud_and_calendar():

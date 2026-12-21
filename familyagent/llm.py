@@ -15,6 +15,11 @@ log = logging.getLogger(__name__)
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.S)
 
+MODEL_ACCESS_ERROR = (
+    "The model server denied access. Check the API key in Settings → Local model, "
+    "test the connection, then save and choose Scan Mail."
+)
+
 
 class LLMError(RuntimeError):
     pass
@@ -41,10 +46,13 @@ def extract_json(text: str) -> Any:
 
 
 class LLMClient:
-    def __init__(self, settings: LLMSettings, transport: httpx.BaseTransport | None = None):
+    def __init__(self, settings: LLMSettings, transport: httpx.BaseTransport | None = None,
+                 *, api_key: str | None = None):
         self.s = settings
         headers = {}
-        key = get_secret("llm_api_key")
+        # Only an explicit test can override the saved key, including with
+        # an empty string when trying a different server without a key.
+        key = get_secret("llm_api_key") if api_key is None else api_key
         if key:
             headers["Authorization"] = f"Bearer {key}"
         self._http = httpx.Client(
@@ -75,21 +83,27 @@ class LLMClient:
             }
         try:
             r = self._http.post("/chat/completions", json=body)
+            if r.status_code == 400 and "response_format" in body:
+                # Older servers reject json_schema. Network failures on the
+                # second request must leave the email queued for another scan.
+                log.info("server rejected response_format; retrying without it")
+                body.pop("response_format")
+                r = self._http.post("/chat/completions", json=body)
         except httpx.HTTPError as e:
             raise LLMError(f"Cannot reach model server at {self.s.base_url}: {e}") from e
-        if r.status_code == 400 and "response_format" in body:
-            # Older servers reject json_schema; retry unconstrained, we parse defensively.
-            log.info("server rejected response_format; retrying without it")
-            body.pop("response_format")
-            r = self._http.post("/chat/completions", json=body)
+        if r.status_code in (401, 403):
+            # The provider's raw error can contain credentials. This is also
+            # separate from a Google authorization failure in the same scan.
+            raise LLMError(MODEL_ACCESS_ERROR)
         if r.status_code >= 400:
             raise LLMError(f"Model server error {r.status_code}: {r.text[:500]}")
-        data = r.json()
         try:
-            msg = data["choices"][0]["message"]
-        except (KeyError, IndexError) as e:
-            raise LLMError(f"Unexpected response: {data}") from e
-        return msg.get("content") or ""
+            content = r.json()["choices"][0]["message"]["content"]
+            if not isinstance(content, str):
+                raise TypeError
+            return content
+        except (ValueError, TypeError, KeyError, IndexError):
+            raise LLMError("The model server returned an unreadable response. Test the connection in Settings.") from None
 
     def chat_json(self, messages: list[dict[str, str]], schema: dict, max_tokens: int | None = None) -> Any:
         return extract_json(self.chat(messages, json_schema=schema, max_tokens=max_tokens))

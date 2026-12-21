@@ -41,6 +41,14 @@ llama-server -hf ggml-org/Qwen4-35B-A3B-GGUF:Q8_0 --host 127.0.0.1 --port 8080 \
 
 Any other OpenAI-compatible server works too, such as LM Studio's MLX engine, Ollama 0.19+ or `mlx_lm.server`. Set its base URL and model id under **Settings → Local model**, then click **Test connection**.
 
+## If the model server requires an API key
+
+Create a separate [oMLX sub-key](https://github.com/jundot/omlx/blob/main/omlx/admin/routes.py) for Family Agent. It can run the model without giving Family Agent administrator access. Keep authentication enabled.
+
+In **Settings → Local model**, enter the key and choose **Test Connection**. The test uses a sample prompt and the values on screen. It leaves the saved connection unchanged. Choose **Save** to store the key in Keychain, then **Scan Mail**. Family Agent retries mail that was waiting when the model rejected access. You can leave the Gmail connection and scan history in place.
+
+If you route model requests through a tracing proxy, its logs can include the family context, email text and model replies. Review the proxy's logging and retention settings before adding an inbox.
+
 ## Tokenizer code
 Qwen4's tokenizer and image processor are Python files inside the model repo (`tokenization_qwen4.py`, `processing_qwen4.py`, `encoding_qwen4.py`, `qwen4_detector.py`). The MLX conversion ships them byte-for-byte identical to the official `Qwen/Qwen4-35B-A3B` repo. oMLX only runs code bundled with a model when `trust_remote_code` is on for that model, and it is off by default. So without it the model fails to load with "contains custom code which must be executed". `macos/install.sh` turns it on for this one model only. The tokenizer also imports `xgrammar`, which is why oMLX is installed `--with-grammar`. Without it the load fails with "requires the following packages ... xgrammar". A plain `pip install xgrammar` into oMLX is not enough, because the formula also patches the macOS wheel so it loads.
 

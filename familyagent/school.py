@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 
 from .config import Settings
+from .participants import join_names, split_names
 
 FAMILY_RULES = """FAMILY CONTEXT is authoritative for each child's age, school, class and school year.
 Age and school year are separate facts. Never infer one from the other or advance them yourself.
@@ -58,6 +59,22 @@ def _years(match: re.Match) -> set[int]:
 
 def check_item(item: dict, roster: dict[str, Pupil]) -> dict:
     """Return changes only. Never change stored rows while rendering an agenda."""
+    names = split_names(item.get("child"))
+    if len(names) > 1:
+        # Apply the same school-year rules to each sibling. A combined label
+        # must not let an explicit restriction slip through.
+        eligible = []
+        changes = {}
+        for name in names:
+            fixes = check_item({**item, "child": name}, roster)
+            if fixes.get("status") == "proposed":
+                return {"child": None, "status": "proposed"}
+            if corrected := fixes.pop("child", name):
+                eligible.append(corrected)
+            changes.update(fixes)
+        if eligible != names:
+            changes["child"] = join_names(eligible)
+        return changes
     pupil = roster.get((item.get("child") or "").strip().casefold())
     if not pupil:
         return {}
@@ -95,7 +112,7 @@ def check_item(item: dict, roster: dict[str, Pupil]) -> dict:
     return changes
 
 
-def valid_intro(text: str, agenda: str, roster: dict[str, Pupil]) -> bool:
+def valid_intro(text: str, agenda: str, roster: dict[str, Pupil], attendees: set[str] | None = None) -> bool:
     """Omit speculative year checks and unsupported school-year or age claims."""
     for sentence in re.split(r"[.!?\n]", text):
         if re.search(r"\b(?:check|confirm|verify)\b.*\byears?\b", sentence, re.I):
@@ -103,7 +120,7 @@ def valid_intro(text: str, agenda: str, roster: dict[str, Pupil]) -> bool:
         if re.search(r"\baged? \d+|\b\d+[ -]years?[ -]old", sentence, re.I):
             return False
         named = {p for key, p in roster.items() if re.search(rf"\b{re.escape(key)}\b", sentence, re.I)}
-        if any(f"{p.name}:" not in agenda for p in named):
+        if any((p.name not in attendees if attendees is not None else f"{p.name}:" not in agenda) for p in named):
             return False
         for group in _GROUP.finditer(sentence):
             if not named or any(p.year not in _years(group) for p in named):

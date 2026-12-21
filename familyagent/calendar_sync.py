@@ -39,7 +39,9 @@ def event_title(ob: sqlite3.Row | dict, settings: Settings) -> str:
     return title
 
 
-def build_event(ob: sqlite3.Row | dict, settings: Settings, account_email: str | None = None) -> dict:
+def build_event(
+    ob: sqlite3.Row | dict, settings: Settings, account_email: str | None = None, *, for_patch: bool = False
+) -> dict:
     tz = settings.timezone
     if ob["all_day"]:
         start_d = date.fromisoformat(ob["start"][:10])
@@ -53,6 +55,15 @@ def build_event(ob: sqlite3.Row | dict, settings: Settings, account_email: str |
             edt = sdt + timedelta(minutes=30 if ob["kind"] != "event" else 60)
         start = {"dateTime": sdt.isoformat(timespec="seconds"), "timeZone": tz}
         end = {"dateTime": edt.isoformat(timespec="seconds"), "timeZone": tz}
+
+    if for_patch:
+        # Google merges nested fields on PATCH. Clear the previous format
+        # explicitly so start/end never contain both date and dateTime.
+        for boundary in (start, end):
+            if ob["all_day"]:
+                boundary.update(dateTime=None, timeZone=None)
+            else:
+                boundary["date"] = None
 
     lines = []
     if ob["action_required"]:
@@ -88,6 +99,8 @@ def build_event(ob: sqlite3.Row | dict, settings: Settings, account_email: str |
         body["location"] = ob["location"]
     if ob["all_day"] or ob["kind"] != "event":
         body["transparency"] = "transparent"  # don't block the day as busy
+    elif for_patch:
+        body["transparency"] = "opaque"  # a newly timed event should block its time slot
     return body
 
 
@@ -124,7 +137,7 @@ def sync_pending(db: Database, settings: Settings, service, account_email: str |
             if ob["status"] == "cancelled" and not on_this_cal:
                 db.update_obligation(ob["id"], {"needs_sync": 0})
                 continue
-            body = build_event(ob, settings, account_email)
+            body = build_event(ob, settings, account_email, for_patch=on_this_cal)
             if on_this_cal:
                 try:
                     res = events.patch(calendarId=cal_id, eventId=ev_id, body=body).execute()

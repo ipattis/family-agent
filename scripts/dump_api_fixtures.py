@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from familyagent.db import Database  # noqa: E402
 from familyagent.engine import Engine  # noqa: E402
+from familyagent.google_auth import RECONNECT_MESSAGE  # noqa: E402
 from familyagent.web.api import create_app  # noqa: E402
 from tests.conftest import FakeCalendar, FakeLLM, FakeSender  # noqa: E402
 
@@ -83,6 +84,13 @@ def main():
         "messages": c.get("/api/messages"),
         "calendars": c.get("/api/calendars"),
     }
+    p.begin(run_id=run + 1, account_count=1)
+    p.account("parent@example.com", 1)
+    p.account_failed("parent@example.com", RECONNECT_MESSAGE)
+    p.calendar()
+    p.calendar_done({"skipped": "Reconnect the Google account in Gmail Accounts."})
+    p.end(False)
+    fixtures["progress_auth_failed"] = c.get("/api/progress")
     OUT.mkdir(parents=True, exist_ok=True)
     for name, resp in fixtures.items():
         assert resp.status_code == 200, (name, resp.text)

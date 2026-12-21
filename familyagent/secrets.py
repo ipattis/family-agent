@@ -17,9 +17,11 @@ log = logging.getLogger(__name__)
 _lock = threading.Lock()
 
 
-def _use_file() -> bool:
+def _use_file(*, allow_fallback: bool = True) -> bool:
     if os.environ.get("FAMILYAGENT_SECRET_BACKEND") == "file":
         return True
+    if not allow_fallback:
+        return False
     try:
         import keyring
         from keyring.backends import fail
@@ -48,8 +50,8 @@ def _write_file(data: dict[str, str]) -> None:
     tmp.replace(f)
 
 
-def get_secret(name: str) -> str | None:
-    if _use_file():
+def get_secret(name: str, *, allow_fallback: bool = True) -> str | None:
+    if _use_file(allow_fallback=allow_fallback):
         with _lock:
             return _read_file().get(name)
     import keyring
@@ -57,8 +59,8 @@ def get_secret(name: str) -> str | None:
     return keyring.get_password(SERVICE, name)
 
 
-def set_secret(name: str, value: str) -> None:
-    if _use_file():
+def set_secret(name: str, value: str, *, allow_fallback: bool = True) -> None:
+    if _use_file(allow_fallback=allow_fallback):
         with _lock:
             data = _read_file()
             data[name] = value

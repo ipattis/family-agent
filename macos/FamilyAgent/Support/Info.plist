@@ -12,8 +12,6 @@
   <key>CFBundleVersion</key><string>3</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-  <!-- Menu bar app: no Dock icon until the main window opens -->
-  <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <!-- Talks to the engine over plain HTTP on 127.0.0.1 only -->
   <key>NSAppTransportSecurity</key>

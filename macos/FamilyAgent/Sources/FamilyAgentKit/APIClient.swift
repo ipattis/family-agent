@@ -191,6 +191,33 @@ public final class APIClient: @unchecked Sendable {
         return url
     }
 
+    public func saveComposioKey(_ key: String) async throws {
+        let _: OK = try await request("PUT", "api/composio/key", body: Data(key.utf8), contentType: "text/plain")
+    }
+
+    public func setupComposioGmail(json: Data) async throws {
+        let _: OK = try await request("PUT", "api/composio/gmail-client", body: json)
+    }
+
+    private struct LinkRequest: Encodable { var toolkit: GoogleService; var email: String }
+    public func composioLink(_ toolkit: GoogleService, email: String) async throws -> ComposioLink {
+        let link: ComposioLink = try await send("POST", "api/composio/link", LinkRequest(toolkit: toolkit, email: email))
+        guard link.url.scheme == "https", link.url.host == "connect.composio.dev" else {
+            throw APIError.decoding("Invalid Composio sign-in link")
+        }
+        return link
+    }
+
+    private struct Checked: Decodable { var connected: Bool }
+    public func composioConnected(ticket: String) async throws -> Bool {
+        let result: Checked = try await send("POST", "api/composio/check", ["ticket": ticket])
+        return result.connected
+    }
+
+    public func useDirectGoogle(id: Int) async throws {
+        let _: OK = try await request("POST", "api/accounts/\(id)/direct")
+    }
+
     public func updateAccount(id: Int, _ patch: AccountPatch) async throws -> Account {
         try await send("PATCH", "api/accounts/\(id)", patch)
     }
@@ -205,7 +232,14 @@ public final class APIClient: @unchecked Sendable {
     // MARK: settings & secrets
 
     public func settings() async throws -> AgentSettings { try await request("GET", "api/settings") }
-    public func saveSettings(_ s: AgentSettings) async throws -> AgentSettings { try await send("PUT", "api/settings", s) }
+    public func saveSettings(_ s: AgentSettings) async throws -> AgentSettings {
+        var settings = s
+        if s.whatsapp.pushProvider != nil {
+            // Send one source of truth. The old switch is only for Pushover-only engines.
+            settings.whatsapp.pushoverEnabled = nil
+        }
+        return try await send("PUT", "api/settings", settings)
+    }
 
     /// Which secrets are stored (values are never returned).
     public func secretsPresent() async throws -> SecretsPresent { try await request("GET", "api/secrets") }
@@ -223,7 +257,42 @@ public final class APIClient: @unchecked Sendable {
 
     public func testLLM() async throws -> LLMTestResult { try await request("POST", "api/llm/test") }
 
+    struct ModelTestInput: Encodable {
+        let settings: LLMSettings
+        let apiKey: String?
+
+        init(settings: LLMSettings, apiKey: String) {
+            self.settings = settings
+            let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.apiKey = trimmed.isEmpty ? nil : trimmed
+        }
+    }
+
+    public func testLLM(settings: LLMSettings, apiKey: String) async throws -> LLMTestResult {
+        try await send("POST", "api/llm/test", ModelTestInput(settings: settings, apiKey: apiKey))
+    }
+
     // MARK: WhatsApp & activity
+
+    private struct Topic: Decodable { let topic: String }
+
+    /// The topic is a secret. Keep it separate from settings and only fetch it for setup.
+    public func ntfyTopic() async throws -> String {
+        try await request("POST", "api/ntfy/topic", as: Topic.self).topic
+    }
+
+    public func testNtfy() async throws {
+        let _: OK = try await request("POST", "api/ntfy/test")
+    }
+
+    struct PushTestInput: Encodable {
+        let appToken: String
+        let userKey: String
+    }
+
+    public func testPushover(appToken: String, userKey: String) async throws {
+        let _: OK = try await send("POST", "api/pushover/test", PushTestInput(appToken: appToken, userKey: userKey))
+    }
 
     public func whatsAppStatus() async throws -> WhatsAppStatus { try await request("GET", "api/whatsapp/status") }
     public func whatsAppChats() async throws -> [WhatsAppChat] { try await request("GET", "api/whatsapp/chats") }

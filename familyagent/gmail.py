@@ -5,9 +5,20 @@ import base64
 import logging
 from datetime import datetime, timedelta, timezone
 
+from google.auth.exceptions import GoogleAuthError
+from googleapiclient.errors import HttpError
+from httplib2 import HttpLib2Error
+
 from .emailparse import EmailDoc, parse_message
 
 log = logging.getLogger(__name__)
+
+
+def retryable_fetch_error(error: Exception) -> bool:
+    """A failed download is not evidence that a message has no dates."""
+    if isinstance(error, HttpError):
+        return error.status_code in (401, 403, 408, 429) or error.status_code >= 500
+    return isinstance(error, (GoogleAuthError, HttpLib2Error, OSError))
 
 
 def build_query(user_query: str, since: datetime) -> str:

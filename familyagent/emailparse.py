@@ -157,10 +157,9 @@ def parse_message(
         if body.get("data"):
             return _b64(body["data"])
         if body.get("attachmentId") and fetch_attachment and body.get("size", 0) <= MAX_ATTACHMENT_BYTES:
-            try:
-                return fetch_attachment(body["attachmentId"])
-            except Exception as e:
-                log.warning("attachment fetch failed: %s", e)
+            # Let the scanner retry a failed provider request. A message
+            # with its only dates in an attachment is otherwise lost.
+            return fetch_attachment(body["attachmentId"])
         return None
 
     def walk(part: dict) -> None:

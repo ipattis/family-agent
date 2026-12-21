@@ -8,15 +8,12 @@ from zoneinfo import ZoneInfo
 
 from .config import Settings
 from .db import Database, utcnow
+from .event_text import schedule_summary, time_span
 from .llm import LLMClient
+from .participants import aliases, named_in_notes, split_names
 from .school import FAMILY_RULES, check_item, pupils, valid_intro
 
 log = logging.getLogger(__name__)
-
-
-def _fmt_time(iso: str) -> str:
-    t = datetime.fromisoformat(iso)
-    return t.strftime("%-I:%M %p").replace(":00 ", " ")
 
 
 def _day_label(d: date, today: date) -> str:
@@ -29,7 +26,8 @@ def _day_label(d: date, today: date) -> str:
 
 def _line(ob) -> str:
     who = f"{ob['child']}: " if ob["child"] else ""
-    when = "" if ob["all_day"] else f"{_fmt_time(ob['start'])} "
+    span = time_span(ob)
+    when = f"{span} " if span else ""
     title = ob["title"]
     if ob["kind"] == "deadline" and not title.lower().startswith("due"):
         title = f"Due: {title}"
@@ -54,9 +52,12 @@ def collect(db: Database, settings: Settings, today: date) -> dict:
     )
     pending_review = db.one("SELECT COUNT(*) AS n FROM obligations WHERE status = 'proposed'")["n"]
     roster = pupils(settings)
+    lookup = aliases(settings)
 
     def checked(row):
         item = dict(row)
+        if not item["child"]:
+            item["child"] = named_in_notes(item["notes"] or "", lookup)
         return {**item, **check_item(item, roster)}
 
     return {
@@ -95,7 +96,9 @@ def render(data: dict, settings: Settings, today: date, intro: str | None = None
         for o in data["cancelled"]:
             d = date.fromisoformat(o["start"][:10])
             who = f"{o['child']}: " if o["child"] else ""
-            out.append(f"• ~{who}{o['title']}~ ({d.strftime('%a %-d')})")
+            span = time_span(o)
+            when = f", {span}" if span else ""
+            out.append(f"• ~{who}{o['title']}~ ({d.strftime('%a %-d')}{when})")
     if data["pending_review"]:
         out += ["", f"_{data['pending_review']} item(s) waiting for review in Family Agent._"]
     return "\n".join(out)
@@ -108,8 +111,10 @@ no emoji spam) for a family WhatsApp group. Highlight the busiest day, anything 
 Rules:
 - Facts about the children (ages, school years/grades, classes, schools, activities) come ONLY \
 from FAMILY CONTEXT. Never work out a child's school year, class or age from an agenda item.
-- Each agenda line already names the child it belongs to ("Name: item"). Keep that child; \
-never move an item to a different child. Leave unnamed items unnamed. Omit ages and school years from the heads-up.
+- Keep all participants together for a shared booking and never move an item to a different child.
+When mentioning a session, copy the full start–end time range exactly as shown and include
+every participating child's preferred name.
+Leave unnamed items unnamed. Omit ages and school years from the heads-up.
 - Use the children's names exactly as written in FAMILY CONTEXT and Children.
 - Do not invent anything that is not in the agenda."""
 
@@ -125,7 +130,8 @@ def build_intro_messages(text: str, settings: Settings, today: date) -> list[dic
     return [{"role": "system", "content": INTRO_SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
 
-def llm_intro(llm: LLMClient, text: str, settings: Settings, today: date | None = None) -> str | None:
+def llm_intro(llm: LLMClient, text: str, settings: Settings, today: date | None = None,
+              attendees: set[str] | None = None) -> str | None:
     today = today or datetime.now(ZoneInfo(settings.timezone)).date()
     try:
         # Generous budget: with Qwen4 thinking on, reasoning tokens count against max_tokens.
@@ -133,7 +139,7 @@ def llm_intro(llm: LLMClient, text: str, settings: Settings, today: date | None 
         from .llm import _THINK_RE
 
         reply = _THINK_RE.sub("", reply).strip()
-        return reply if reply and valid_intro(reply, text, pupils(settings)) else None
+        return reply if reply and valid_intro(reply, text, pupils(settings), attendees) else None
     except Exception as e:
         log.warning("digest intro failed, sending without it: %s", e)
         return None
@@ -143,8 +149,14 @@ def build_digest(db: Database, settings: Settings, llm: LLMClient | None = None,
     today = today or datetime.now(ZoneInfo(settings.timezone)).date()
     data = collect(db, settings, today)
     text = render(data, settings, today)
-    if llm and settings.whatsapp.use_llm_summary and data["items"]:
-        intro = llm_intro(llm, text, settings, today)
+    if settings.whatsapp.use_llm_summary and data["items"]:
+        attendees = {name for item in data["items"] for name in split_names(item["child"])}
+        intro = llm_intro(llm, text, settings, today, attendees) if llm else None
+        # Give previews and incomplete model replies the same verified details.
+        sessions = [o for o in data["items"] if o["kind"] == "event" and not o["all_day"] and o["end"]]
+        if any(o["status"] == "proposed" or time_span(o) not in (intro or "") or (o["child"] and o["child"] not in (intro or ""))
+               for o in sessions):
+            intro = schedule_summary(sessions)
         if intro:
             text = render(data, settings, today, intro=f"_{intro}_")
     return text, data

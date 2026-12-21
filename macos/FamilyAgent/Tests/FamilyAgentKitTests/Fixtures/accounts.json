@@ -1,6 +1,8 @@
 {
   "accounts": [
     {
+      "composio_calendar": false,
+      "composio_gmail": false,
       "created_at": "2026-12-09T20:43:26+00:00",
       "email": "parent@example.com",
       "id": 1,
@@ -12,5 +14,6 @@
       "scan_enabled": true
     }
   ],
+  "has_composio_key": false,
   "has_oauth_client": false
 }

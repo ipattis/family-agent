@@ -16,20 +16,20 @@ from zoneinfo import ZoneInfo, available_timezones
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from .. import __version__, calendar_sync, google_auth
-from ..config import Settings, data_dir
+from .. import __version__, calendar_sync, composio, google_auth, ntfy, push, pushover
+from ..config import LLMSettings, Settings, data_dir
 from ..engine import Engine
 from ..extractor import fingerprint, normalize_when
-from ..llm import LLMClient
+from ..llm import MODEL_ACCESS_ERROR, LLMClient
 from ..scheduler import Scheduler, next_runs, validate_cron
 from ..secrets import get_secret, set_secret
 
 log = logging.getLogger(__name__)
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "testserver"}
-SECRET_NAMES = {"whatsapp_bridge_token", "whatsapp_cloud_token", "llm_api_key"}
+SECRET_NAMES = {"whatsapp_bridge_token", "whatsapp_cloud_token", "llm_api_key", pushover.APP_TOKEN, pushover.USER_KEY}
 STATUS_FILTERS = {"upcoming", "past", "proposed", "approved", "rejected", "cancelled", "all"}
 
 
@@ -79,7 +79,17 @@ class AccountPatch(BaseModel):
 
 class SecretIn(BaseModel):
     name: str
-    value: str
+    value: SecretStr
+
+
+class ModelTestIn(BaseModel):
+    settings: LLMSettings
+    api_key: SecretStr | None = None
+
+
+class PushTestIn(BaseModel):
+    app_token: SecretStr = SecretStr("")
+    user_key: SecretStr = SecretStr("")
 
 
 def ob_json(row) -> dict[str, Any]:
@@ -91,7 +101,10 @@ def ob_json(row) -> dict[str, Any]:
 
 
 def account_json(row) -> dict[str, Any]:
-    return {**dict(row), "scan_enabled": bool(row["scan_enabled"])}
+    account = {**dict(row), "scan_enabled": bool(row["scan_enabled"])}
+    if google_auth.needs_reconnect(account["last_error"]):
+        account["last_error"] = google_auth.RECONNECT_MESSAGE
+    return account
 
 
 def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | None = None) -> FastAPI:
@@ -111,6 +124,12 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
         detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
         return JSONResponse({"error": detail}, status_code=exc.status_code)
 
+    @app.exception_handler(composio.ComposioError)
+    @app.exception_handler(google_auth.NotConfigured)
+    @app.exception_handler(push.PushError)
+    async def connection_error(request: Request, exc: Exception):
+        return JSONResponse({"error": str(exc)}, status_code=422)
+
     def tz_today(s: Settings) -> str:
         return datetime.now(ZoneInfo(s.timezone)).date().isoformat()
 
@@ -119,7 +138,9 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
 
     def sync_quietly() -> str | None:
         try:
-            engine.sync_calendar()
+            result = engine.sync_calendar()
+            if result.get("errors"):
+                return "Some calendar changes failed. Check the affected dates and retry sync."
             return None
         except Exception as e:
             log.warning("calendar sync failed: %s", e)
@@ -130,10 +151,15 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
     def status():
         s = engine.settings
         problems = []
-        if not google_auth.has_client_config():
-            problems.append({"text": "Add your Google OAuth client", "section": "accounts"})
-        if not db.accounts():
+        accounts = db.accounts()
+        if not accounts:
             problems.append({"text": "Connect a Gmail account", "section": "accounts"})
+        for account in accounts:
+            if account["scan_enabled"] and google_auth.needs_reconnect(account["last_error"]):
+                problems.append({"text": f"Reconnect {account['email']} in Gmail Accounts, then choose Scan Mail.",
+                                 "section": "accounts"})
+        if any(a["scan_enabled"] and a["last_error"] == MODEL_ACCESS_ERROR for a in accounts):
+            problems.append({"text": MODEL_ACCESS_ERROR, "section": "settings"})
         if not s.calendar.calendar_id:
             problems.append({"text": "Choose the calendar to post to", "section": "calendar"})
         if s.whatsapp.enabled and not s.whatsapp.target:
@@ -272,7 +298,53 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
     # ---------------------------------------------------------- accounts
     @app.get("/api/accounts", dependencies=api)
     def accounts():
-        return {"has_oauth_client": google_auth.has_client_config(), "accounts": [account_json(a) for a in db.accounts()]}
+        routes = {(r["account_id"], r["toolkit"]) for r in db.query(
+            "SELECT account_id, toolkit FROM composio_connections"
+        )}
+        return {"has_oauth_client": google_auth.has_client_config(), "has_composio_key": bool(get_secret(composio.KEY)),
+                "accounts": [{**account_json(a),
+                              "composio_gmail": (a["id"], composio.GMAIL) in routes,
+                              "composio_calendar": (a["id"], composio.CALENDAR) in routes}
+                             for a in db.accounts()]}
+
+    @app.put("/api/composio/key", dependencies=api)
+    def composio_key(key: str = Body(media_type="text/plain")):
+        engine.connections.save_key(key)
+        return {"ok": True}
+
+    @app.put("/api/composio/gmail-client", dependencies=api)
+    async def composio_gmail_client(request: Request):
+        # Read raw bytes so validation errors cannot echo a client secret.
+        from starlette.concurrency import run_in_threadpool
+
+        await run_in_threadpool(engine.connections.configure_gmail, await request.body())
+        return {"ok": True}
+
+    @app.post("/api/composio/link", dependencies=api)
+    def composio_link(toolkit: Literal["gmail", "googlecalendar"] = Body(), email: str = Body()):
+        return engine.connections.start(toolkit, email)
+
+    @app.post("/api/composio/check", dependencies=api)
+    def composio_check(ticket: str = Body(embed=True)):
+        return engine.connections.finish(ticket)
+
+    @app.post("/api/accounts/{acct_id}/direct", dependencies=api)
+    def direct_account(acct_id: int):
+        account = db.account(acct_id)
+        if not account:
+            raise HTTPException(404, "Not found")
+        try:
+            email = account["email"]
+            client = google_auth.gmail_service(email)
+            engine.connections._check_identity(client, composio.GMAIL, email)
+            if engine.connections.lookup(email, composio.CALENDAR):
+                engine.connections._check_identity(google_auth.calendar_service(email), composio.CALENDAR, email)
+        except Exception:
+            raise HTTPException(409, "Reconnect through direct Google sign-in first. Your Composio settings are unchanged.")
+        db.execute("DELETE FROM composio_connections WHERE account_id=?", (acct_id,))
+        if google_auth.needs_reconnect(account["last_error"]):
+            db.execute("UPDATE accounts SET last_error=NULL WHERE id=? AND last_error=?", (acct_id, account["last_error"]))
+        return {"ok": True}
 
     @app.put("/api/google/client", dependencies=api)
     async def upload_client(request: Request):
@@ -306,12 +378,19 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
         except Exception as e:
             log.exception("oauth callback failed")
             return page("Not connected", f"{e}. Close this tab and try again from Family Agent.")
-        db.add_account(email)
+        account_id = db.add_account(email)
+        account = db.account(account_id)
+        # The callback verified this Gmail profile. Preserve scan history and
+        # unrelated failures until a scan actually succeeds.
+        if (google_auth.needs_reconnect(account["last_error"])
+                and not engine.connections.lookup(email, composio.GMAIL)):
+            db.execute("UPDATE accounts SET last_error=NULL WHERE id=? AND last_error=?",
+                       (account_id, account["last_error"]))
         s = engine.settings
         if not s.calendar.account_email:
             s.calendar.account_email = email
             db.save_settings(s)
-        return page(f"Connected {email}", "You can close this tab and return to Family Agent.")
+        return page(f"Connected {email}", "Return to Family Agent and choose Scan Mail, or wait for the next scheduled scan.")
 
     @app.patch("/api/accounts/{acct_id}", dependencies=api)
     def patch_account(acct_id: int, body: AccountPatch):
@@ -356,9 +435,15 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
             raise HTTPException(502, f"Could not list calendars: {e}")
 
     # ---------------------------------------------------------- settings
+    def settings_json(s: Settings):
+        result = s.model_dump()
+        # The previous Mac app only displays this flag. Never persist a second switch.
+        result["whatsapp"]["pushover_enabled"] = s.whatsapp.active_push_provider == "pushover"
+        return result
+
     @app.get("/api/settings", dependencies=api)
     def get_settings():
-        return engine.settings.model_dump()
+        return settings_json(engine.settings)
 
     @app.put("/api/settings", dependencies=api)
     def put_settings(body: dict = Body(...)):
@@ -377,10 +462,24 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
         s.whatsapp.horizon_days = max(1, min(60, s.whatsapp.horizon_days))
         s.calendar.auto_confidence_threshold = max(0.0, min(1.0, s.calendar.auto_confidence_threshold))
         s.calendar.reminder_minutes = [m for m in s.calendar.reminder_minutes if 0 <= m <= 40320][:5]
+        previous = engine.settings.whatsapp
+        wa = s.whatsapp
+        incoming = body.get("whatsapp", {})
+        # Old clients replace the whole document. Their "Pushover off" says
+        # nothing about an ntfy subscription configured in a newer client.
+        if "push_enabled" not in incoming and "push_provider" not in incoming:
+            if "pushover_enabled" not in incoming or (not wa.push_enabled and previous.push_provider == "ntfy"):
+                wa.push_enabled = previous.push_enabled
+                wa.push_provider = previous.push_provider
+        if wa.active_push_provider and wa.active_push_provider != previous.active_push_provider:
+            if wa.push_provider == "ntfy":
+                ntfy.topic(create=True)
+            else:
+                pushover.credentials()
         db.save_settings(s)
         if scheduler:
             scheduler.apply_settings()
-        return s.model_dump()
+        return settings_json(s)
 
     @app.get("/api/secrets", dependencies=api)
     def which_secrets():
@@ -390,7 +489,13 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
     def put_secret(body: SecretIn):
         if body.name not in SECRET_NAMES:
             raise HTTPException(400, "Unknown secret")
-        set_secret(body.name, body.value.strip())
+        value = body.value.get_secret_value().strip()
+        if body.name in (pushover.APP_TOKEN, pushover.USER_KEY):
+            pushover.validate_key(body.name, value)
+        try:
+            set_secret(body.name, value)
+        except Exception:
+            raise HTTPException(500, "Couldn’t save the key. Check Keychain access and try again.") from None
         return {"ok": True}
 
     @app.get("/api/timezones", dependencies=api)
@@ -406,8 +511,16 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
             return {"valid": False, "error": str(e), "next": []}
 
     @app.post("/api/llm/test", dependencies=api)
-    def test_llm():
-        llm = LLMClient(engine.settings.llm)
+    def test_llm(draft: ModelTestIn | None = None):
+        saved = engine.settings.llm
+        settings = draft.settings if draft else saved
+        key = draft.api_key.get_secret_value().strip() if draft and draft.api_key else None
+        if not key:
+            # A test of a different URL must never forward the current server's key.
+            key = None if settings.base_url.rstrip("/") == saved.base_url.rstrip("/") else ""
+        if key and (not key.isascii() or not key.isprintable()):
+            return {"ok": False, "seconds": 0, "reply": None, "error": "Check the characters in the model API key."}
+        llm = LLMClient(settings, api_key=key)
         t0 = datetime.now()
         try:
             reply = llm.chat_json(
@@ -423,6 +536,29 @@ def create_app(engine: Engine, scheduler: Scheduler | None = None, token: str | 
             llm.close()
 
     # ---------------------------------------------------------- whatsapp
+    @app.post("/api/ntfy/topic", dependencies=api)
+    def ntfy_topic():
+        # Only the setup UI needs the topic itself. Don't cache it or expose it
+        # through the generic settings or secret APIs.
+        return JSONResponse({"topic": ntfy.topic(create=True)}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/ntfy/test", dependencies=api)
+    def test_ntfy():
+        error = engine.send_push("ntfy", test=True)
+        if error:
+            raise HTTPException(502, error)
+        return {"ok": True}
+
+    @app.post("/api/pushover/test", dependencies=api)
+    def test_pushover(draft: PushTestIn | None = None):
+        keys = draft or PushTestIn()
+        error = engine.send_push(
+            "pushover", test=True, app_token=keys.app_token.get_secret_value(), user_key=keys.user_key.get_secret_value(),
+        )
+        if error:
+            raise HTTPException(502, error)
+        return {"ok": True}
+
     @app.get("/api/whatsapp/status", dependencies=api)
     def wa_status():
         try:

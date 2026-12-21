@@ -1,4 +1,7 @@
+import json
 from datetime import date
+
+from google.auth.exceptions import RefreshError
 
 from familyagent.db import Database
 from familyagent.engine import Engine
@@ -24,6 +27,105 @@ def make_engine(messages, replies, mode="auto"):
 
 
 FUTURE = "2099-03-10"
+
+
+def test_auto_threshold_ignores_slider_roundoff_only():
+    messages = [gmail_message("m1", "Fwd: Term dates", "Dates for the new term")]
+    replies = [{"relevant": True, "obligations": [
+        ob("First day", FUTURE, confidence=0.90),
+        ob("School trip", "2099-03-11", confidence=0.89999),
+        ob("Last day", "2099-03-12", confidence=0.95),
+    ]}]
+    eng, db, _, cal, *_ = make_engine(messages, replies)
+    settings = db.get_settings()
+    settings.calendar.auto_confidence_threshold = 0.9000000000000001
+    db.save_settings(settings)
+    eng.scan_all()
+    assert [r["status"] for r in db.query("SELECT status FROM obligations ORDER BY start")] == [
+        "approved", "proposed", "approved",
+    ]
+    assert len(cal.events_store) == 2
+
+
+def test_expired_sign_in_counts_one_failure_and_skips_same_calendar():
+    eng, db, *_ = make_engine([], [])
+
+    def expired(email):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.", {"error": "invalid_grant"})
+
+    eng.gmail_factory = eng.calendar_factory = expired
+    result = eng.scan_all()
+    p = eng.progress.snapshot()
+    assert p["phase"] == "failed" and p["finding_errors"] == 1
+    assert p["counts"]["errors"] == result["errors"] == 1
+    assert p["counts"]["messages"] == result["messages"] == 0
+    assert "Reconnect" in p["error"] and "parent@example.com" in p["error"]
+    assert "Reconnect" in result["calendar"]["skipped"]
+    assert db.accounts()[0]["last_scan_at"] is None
+    run = db.one("SELECT * FROM runs WHERE kind='scan'")
+    assert run["status"] == "error" and json.loads(run["detail"]) == result
+
+
+def test_failed_mail_search_does_not_hide_other_accounts_or_block_calendar():
+    eng, db, gmail, cal, *_ = make_engine(
+        [gmail_message("m1", "Concert", "Music night")],
+        [{"relevant": True, "obligations": [ob("Concert", FUTURE)]}],
+    )
+    db.add_account("second@example.com")
+
+    def service(email):
+        if email == "second@example.com":
+            raise TimeoutError("Gmail timed out")
+        return gmail
+
+    eng.gmail_factory = service
+    result = eng.scan_all()
+    p = eng.progress.snapshot()
+    assert p["finding_errors"] == result["errors"] == 1
+    assert result["messages"] == result["calendar"]["created"] == len(cal.events_store) == 1
+    assert "timed out" in p["error"] and "Reconnect" not in p["error"]
+    assert db.accounts()[0]["last_scan_at"] and db.accounts()[1]["last_scan_at"] is None
+
+
+def test_rejected_sign_in_during_fetch_retries_after_reconnect():
+    msgs = [gmail_message("m1", "Hello", "Welcome"), gmail_message("m2", "Fwd: Trip", "School trip")]
+    eng, db, gmail, cal, *_ = make_engine(msgs, [
+        {"relevant": False, "obligations": []},
+        {"relevant": True, "obligations": [ob("Trip", FUTURE)]},
+    ])
+    gmail.messages_by_id["m2"] = RefreshError("invalid_grant: Token has been expired or revoked.")
+    result = eng.scan_all()
+    assert result["messages"] == 2 and result["errors"] == 1
+    assert eng.progress.snapshot()["finding_errors"] == 0
+    assert [r["message_id"] for r in db.query("SELECT * FROM processed_messages")] == ["m1"]
+    assert "Reconnect" in db.accounts()[0]["last_error"] and db.accounts()[0]["last_scan_at"] is None
+    gmail.messages_by_id["m2"] = msgs[1]
+    result = eng.scan_all()
+    assert result["messages"] == 1 and result["errors"] == 0
+    assert len(cal.events_store) == 1
+    assert db.accounts()[0]["last_error"] is None and db.accounts()[0]["last_scan_at"]
+
+
+def test_unavailable_direct_gmail_attachment_retries_the_message(monkeypatch):
+    from .conftest import _Exec, b64
+    from .test_emailparse import ICS
+
+    part = {"mimeType": "text/calendar", "filename": "concert.ics", "body": {"attachmentId": "a1", "size": len(ICS)}}
+    message = gmail_message("m1", "Fwd: Concert", "See attached", extra_parts=[part])
+    eng, db, inbox, *_ = make_engine([message], [])
+    responses = iter([TimeoutError("Download timed out"), {"data": b64(ICS)}])
+
+    class Attachments:
+        def get(self, **kwargs):
+            return _Exec(next(responses))
+
+    monkeypatch.setattr(inbox, "attachments", Attachments, raising=False)
+    assert eng.scan_all()["errors"] == 1
+    assert db.accounts()[0]["last_scan_at"] is None
+    assert not db.query("SELECT * FROM processed_messages")
+    result = eng.scan_all()
+    assert result["errors"] == 0 and result["messages"] == 1
+    assert db.one("SELECT error FROM processed_messages")["error"] is None
 
 
 def test_scan_creates_and_syncs_then_cancel_deletes():
@@ -75,6 +177,35 @@ def test_update_moves_event_and_duplicates_are_merged():
     assert res["updated"] == 1
     assert db.one("SELECT COUNT(*) n FROM obligations")["n"] == 1
     assert cal.events_store["ev1"]["start"]["dateTime"] == f"{FUTURE}T19:00:00"
+
+
+def test_follow_up_changes_all_day_to_timed_and_back_on_same_calendar_event():
+    eng, db, gmail, cal, llm, _ = make_engine(
+        [gmail_message("m1", "Club party", "Party on Saturday")],
+        [{"obligations": [ob("Club party", FUTURE, all_day=True)]}],
+    )
+    assert eng.scan_all()["calendar"]["created"] == 1
+    oid = db.one("SELECT id FROM obligations")["id"]
+    event = cal.events_store["ev1"]
+    assert event["start"] == {"date": FUTURE}
+    event["colorId"] = "9"
+    gmail.messages_by_id["m2"] = gmail_message("m2", "Re: Club party", "2 to 5 PM")
+    llm.replies.append({"obligations": [
+        ob("Club party", f"{FUTURE}T14:00", end=f"{FUTURE}T17:00", action="update", existing_id=oid),
+    ]})
+    assert eng.scan_all()["calendar"] == {"created": 0, "updated": 1, "deleted": 0, "errors": 0}
+    assert event["start"] == {"dateTime": f"{FUTURE}T14:00:00", "timeZone": eng.settings.timezone}
+    assert event["end"] == {"dateTime": f"{FUTURE}T17:00:00", "timeZone": eng.settings.timezone}
+    assert event["transparency"] == "opaque"
+    gmail.messages_by_id["m3"] = gmail_message("m3", "Re: Club party", "Now all day on Sunday")
+    llm.replies.append({"obligations": [
+        ob("Club party", "2099-03-11", all_day=True, action="update", existing_id=oid),
+    ]})
+    assert eng.scan_all()["calendar"]["updated"] == 1
+    assert event["start"] == {"date": "2099-03-11"} and event["end"] == {"date": "2099-03-12"}
+    assert event["colorId"] == "9" and event["transparency"] == "transparent"
+    assert db.obligation(oid)["end"] is None and not db.obligation(oid)["needs_sync"]
+    assert cal.calls == [("insert", "ev1"), ("patch", "ev1"), ("patch", "ev1")]
 
 
 def test_review_mode_and_user_deleted_event():
@@ -166,9 +297,10 @@ def test_scan_progress_reports_model_down():
         raise LLMError("model server down")
 
     llm.chat = boom
-    eng.scan_all()
+    result = eng.scan_all()
     p = eng.progress.snapshot()
     assert p["phase"] == "failed" and not p["running"]
+    assert p["finding_errors"] == 0 and result["errors"] == 1
     assert "model server down" in p["error"] and p["counts"]["errors"] == 1
     assert p["recent"][0]["error"] == "model server down"
 

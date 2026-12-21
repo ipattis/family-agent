@@ -29,6 +29,8 @@ extension ScanProgress {
     private var isOver: Bool { phase == "finished" || phase == "failed" }
 
     func state(of step: ScanStep) -> StepState {
+        if step == .find, failedSearchCount > 0, phase != "finding" { return .warning }
+        if step == .read, allSearchesFailed { return .pending }
         if let active = activeStep {
             if step.rawValue < active.rawValue { return .done }
             return step == active ? .active : .pending
@@ -38,9 +40,10 @@ extension ScanProgress {
         case .find:
             return .done
         case .read:
-            return counts.errors > 0 || error != nil ? .warning : .done
+            return messageErrorCount > 0 ? .warning : .done
         case .calendar:
             guard let calendar else { return phase == "failed" ? .pending : .done }
+            if calendar.skipped != nil { return .pending }
             return (calendar.errors ?? 0) > 0 ? .warning : .done
         }
     }
@@ -52,9 +55,12 @@ extension ScanProgress {
             if phase == "idle" { return nil }
             if accountCount == 0 { return "No Gmail accounts to scan" }
             if phase == "finding" { return "\(accountPrefix)Checking \(account ?? "Gmail")…" }
+            if allSearchesFailed { return "Couldn’t check Gmail" }
+            if failedSearchCount > 0 { return "Couldn’t check \(failedSearchCount) of \(plural(accountCount, "account"))" }
             if running, let account { return "\(accountPrefix)\(plural(messageCount, "new email")) in \(account)" }
             return "Checked \(plural(accountCount, "account")) · \(plural(counts.messages, "new email"))"
         case .read:
+            if allSearchesFailed { return "Skipped because Gmail could not be checked" }
             switch phase {
             case "idle", "finding":
                 return nil
@@ -66,7 +72,7 @@ extension ScanProgress {
             default:
                 if counts.messages == 0 { return "No new emails" }
                 var text = "\(plural(counts.messages, "email")) read, \(counts.relevant) relevant"
-                if counts.errors > 0 { text += ", \(counts.errors) failed" }
+                if messageErrorCount > 0 { text += ", \(messageErrorCount) failed" }
                 if let per = secondsPerMessage, per > 0 { text += String(format: " · %.1f s each", per) }
                 return text
             }
@@ -319,7 +325,7 @@ struct LastScanSummary: View {
         HStack(spacing: 10) {
             Image(systemName: progress.phase == "failed" ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(progress.phase == "failed" ? .orange : .green)
-            Text(summary).lineLimit(1)
+            Text(summary).lineLimit(progress.phase == "failed" ? 3 : 1)
             Spacer()
             Button("Details…", action: onDetails).buttonStyle(.link)
         }
@@ -329,6 +335,10 @@ struct LastScanSummary: View {
     }
 
     private var summary: String {
+        if progress.allSearchesFailed { return "Last scan couldn’t check Gmail. No emails were read." }
+        if progress.phase == "failed", let error = progress.error {
+            return "Last scan had problems. \(error)"
+        }
         let c = progress.counts
         var parts = ["Last scan: \(plural(c.messages, "email")) read", "\(c.relevant) relevant"]
         if c.created > 0 { parts.append("\(c.created) new") }

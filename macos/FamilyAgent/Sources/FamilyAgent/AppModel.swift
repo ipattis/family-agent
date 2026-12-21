@@ -88,10 +88,11 @@ final class AppModel {
     @discardableResult
     func pollProgress() async -> Bool {
         guard engineUp, let new = try? await api.progress() else { return false }
-        let wasRunning = isScanning
+        // A rejected Google sign-in can start and finish between two polls.
+        let justFinished = !new.running && new.finishedAt != nil && (isScanning || new.runId != progress?.runId)
         if new != progress { progress = new }
         let changes = new.counts.changes
-        if wasRunning && !new.running {
+        if justFinished {
             await refresh()
         } else if new.running, changes != changesAtLastRefresh, Date().timeIntervalSince(lastRefresh) >= 5 {
             await refresh()
@@ -184,6 +185,8 @@ final class AppModel {
             let r = try await api.syncCalendar()
             if let skipped = r.skipped {
                 flash("Calendar sync skipped: \(skipped)")
+            } else if let failed = r.errors, failed > 0 {
+                banner = Banner(text: "Calendar sync had \(failed) \(failed == 1 ? "error" : "errors"). Check the affected dates and retry sync.", isError: true)
             } else {
                 flash("Calendar: \(r.created ?? 0) created, \(r.updated ?? 0) updated, \(r.deleted ?? 0) removed")
             }
@@ -194,7 +197,11 @@ final class AppModel {
         await perform {
             let r = try await api.sendDigest()
             if r.sent == true {
-                flash("Digest sent to WhatsApp.")
+                if let error = r.pushError {
+                    banner = Banner(text: "Digest sent to WhatsApp. \(error)", isError: true)
+                } else {
+                    flash(r.pushSent == true ? "Digest sent to WhatsApp. Phone alert accepted." : "Digest sent to WhatsApp.")
+                }
             } else {
                 banner = Banner(text: "Digest not sent: \(r.error ?? r.skipped ?? "unknown error")", isError: true)
             }

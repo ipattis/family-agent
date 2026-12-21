@@ -8,7 +8,7 @@
 
 **School and club emails in, family calendar and WhatsApp digest out, with the AI running on your own Mac.**
 
-Family Agent is a native, always-on Mac app. It reads your family's Gmail inboxes and picks out the things you need to act on: events, early dismissals, practices, forms and payments due, things to bring. It puts them on a shared Google Calendar and sends a digest to a WhatsApp chat on your schedule. A local Qwen4 model on your Mac's GPU does the reading, so your mail is never sent to an AI service.
+Family Agent is a native, always-on Mac app. It reads your family's Gmail inboxes and picks out the things you need to act on: events, early dismissals, practices, forms and payments due, things to bring. It puts them on a shared Google Calendar and sends a digest to a WhatsApp chat on your schedule. A local Qwen4 model on your Mac's GPU reads the messages. Optional Composio connections route Google API traffic through Composio.
 
 ![Family Agent dashboard during a scan: the Engine activity card shows step 2 of 3, 14 of 38 emails read, and two items waiting for review](docs/images/dashboard.jpg)
 
@@ -31,10 +31,11 @@ Family Agent is a native, always-on Mac app. It reads your family's Gmail inboxe
 The app is only the interface. The engine runs as a LaunchAgent, so scanning, calendar sync and digests keep going whether the window is open or not.
 
 ## Features
-- **Multiple Gmail accounts**, each with its own Gmail search filter and lookback. Accounts are added and removed in the app through Google sign-in, and tokens are kept in the Keychain.
+- **Multiple Gmail accounts**, each with its own Gmail search filter and lookback. Connect with your own Google client or use Composio with a custom read-only Gmail client and managed Calendar access.
 - **Local extraction** with Qwen4. The model gets your family context (kids, schools, teams), today's date and time zone, and the obligations it already knows about. That lets it **update or cancel** an existing item instead of creating a duplicate. Calendar invites (`.ics`) and PDF attachments are read too.
 - **Google Calendar sync.** Choose **automatic** (posts when the model's confidence is at or above a threshold, otherwise asks you) or **review everything**. Each event is tagged privately, so later emails move or cancel the same event. Deleting an event in Google Calendar counts as dismissing it.
 - **WhatsApp digests** at any cadence (presets or cron), sent to a group through a linked-device bridge or to one number through the official Cloud API.
+- **Optional phone alerts** through [ntfy or Pushover](docs/WHATSAPP.md#phone-alerts) when a digest is ready, even if WhatsApp treats it as your own outgoing message.
 - **Live scan progress.** A step-by-step view of each scan: emails found, which one the model is reading, time left, running counts and what each email produced. A short version shows in the sidebar and the menu bar.
 - **Native macOS app** (SwiftUI, macOS 14+):
   - The menu-bar extra shows the review count, scan progress, what's coming up, and buttons to scan or send the digest now.
@@ -46,7 +47,7 @@ The app is only the interface. The engine runs as a LaunchAgent, so scanning, ca
 - An **Apple Silicon Mac with at least 48 GB of memory**. The 4-bit model alone takes 20–24 GB. A Mac that stays on (a Mac mini or Mac Studio) works best.
 - **macOS 14 or later** and **full Xcode** (not just the Command Line Tools). Developed and tested on macOS 27 with Xcode 27.
 - [**Homebrew**](https://brew.sh), and about 25 GB of free disk space for the model and tools.
-- A **Google account** and a free Google Cloud project for your own OAuth client ([docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md)).
+- A **Google account** and a Google Cloud Desktop client for direct access or a web client for read-only Gmail through a dedicated Composio project ([Google setup](docs/GOOGLE_SETUP.md)).
 - Optional: **WhatsApp** on your phone for digests ([docs/WHATSAPP.md](docs/WHATSAPP.md)).
 
 ## Install
@@ -76,15 +77,15 @@ Then follow **[First-run setup](#first-run-setup)**.
 **Uninstalling:** `./macos/uninstall.sh` removes the services and the app and keeps your data folder.
 
 ## First-run setup
-Allow about 30 minutes, most of it waiting for the model download. Do the steps in this order: the engine starts scanning as soon as an account is connected, so tell it about your family and set review mode first.
+Allow about 30 minutes, most of it waiting for the model download. Tell the engine about your family and set review mode before connecting an account. The next scheduled scan will include that account. Choose **Scan Mail** to start sooner.
 
 ### 0. Before you start
 - **Keep the Mac awake.** Run `sudo pmset -a sleep 0 disksleep 0 autorestart 1`, and turn on automatic login (System Settings → Users & Groups). The background services start with your user session, so they won't run after a power cut until someone logs in.
-- **Create your Google OAuth client** by following [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md). You'll end up with a `client_secret_….json` file. Add every Gmail address you plan to connect as a *test user*, or publish the app. Otherwise Google signs you out every 7 days.
+- **Choose how to connect Google** using the [setup guide](docs/GOOGLE_SETUP.md). Use a Google web client and Composio project key for read-only Gmail through Composio, or a Google Desktop client for direct access. If your external Google app is in *Testing*, add each Gmail address as a test user. Google [expires these refresh tokens after seven days](https://developers.google.com/identity/protocols/oauth2#expiration) even for listed test users.
 - **Check the install.** `./macos/install.sh` should finish with "Done". You should see the family icon in the menu bar and `Family Agent` in `/Applications`.
 
 ### 1. Open the app
-Click the family icon in the menu bar, then **Open Family Agent…**.
+Open **Family Agent** in Applications or Spotlight. After closing its window, you can also click the family icon in the menu bar and select **Open Family Agent…**.
 - If the window says **Engine not running**, click **Start Engine**. If it still doesn't start, click **Open Logs** and look at `com.familyagent.engine.log`.
 - The **Finish setup** checklist on the Dashboard shows which of the steps below are still missing. Click any item to jump to it.
 
@@ -102,11 +103,8 @@ Click the family icon in the menu bar, then **Open Family Agent…**.
 Open **Calendar** and select **Always ask me first** under *Mode*, then **Save**. For the first week this lets you see what the model picks up before anything is added to your calendar. Choose the calendar itself after step 4, once an account is connected.
 
 ### 4. Gmail Accounts: connect your inboxes
-1. Click **Choose JSON…** and select the OAuth client file from step 0.
-2. Click **Connect Google Account…**.
-   - Your browser opens Google's consent screen. Sign in and allow access.
-   - If Google warns the app is unverified, choose *Advanced → Go to Family Agent*. The app is your own OAuth client, so this is expected.
-   - When the browser says "Connected", go back to the app; the account appears there by itself.
+1. For [Composio](docs/GOOGLE_SETUP.md#composio-sign-in), verify your project key, configure a custom read-only Gmail web client, enter an address and choose **Connect Gmail…**. Existing accounts have a **Use Composio for Gmail…** button. For direct Google access, click **Choose JSON…**, select your Desktop client file and choose **Connect Google Account Directly…**.
+2. Sign in to the intended account in your browser. Check the requested permissions. For Composio, separately choose **Connect Calendar…** on the account that owns the calendar.
 3. Repeat for each inbox, such as both parents' Gmail accounts.
 4. For each account, set a **Gmail search filter** if you can. A filter keeps out unrelated mail and makes scans faster. For example:
    `from:(lincoln.k12.us OR westsidefc.org OR teamsnap.com OR northsideaquatics.org) OR label:kids`
@@ -115,9 +113,10 @@ Open **Calendar** and select **Always ask me first** under *Mode*, then **Save**
 
 ### 5. First scan and review
 1. Click **Scan Mail** in the toolbar, or choose **Scan Now** in the menu-bar menu.
-   - The first scan reads the whole lookback window, so it can take a few minutes.
+   - The first scan takes the newest matching messages within the lookback window, up to the per-scan limit. It reads that batch oldest first, so the newest mail appears near the end.
    - The Dashboard's **Engine activity** card shows the scan step by step: how many new emails were found, which one the model is reading, how long is left, and what each email produced.
-   - **Activity → Emails** lists every email as it's processed, with the model's one-line summary.
+   - **Activity → Emails** shows each processed email and a short summary. Shared bookings list the registered children together, with start and end times when supplied. Each session gets one calendar entry. Use **Edit → Children → Pick** to adjust who is attending.
+   - After a rescan, **Already tracked** means Family Agent matched the email to existing dates. It still counts as relevant even when there are no new calendar changes.
 2. Go through **Dashboard → Needs your review**:
    - **Approve** adds an item to Google Calendar.
    - **Dismiss** drops it.
@@ -126,7 +125,7 @@ Open **Calendar** and select **Always ask me first** under *Mode*, then **Save**
    - Check **Activity** to see whether the email was read and what the model concluded.
    - Then improve the family context, or widen the account's search filter.
    - Then click **Re-scan Lookback Window** on that account and scan again.
-4. When the results look right (usually after a few days), switch **Calendar → Mode** to **Automatic above confidence threshold**. The default threshold is 75%. Anything below it still waits for your review, and you get a notification when new items need review.
+4. When the results look right (usually after a few days), switch **Calendar → Mode** to **Automatic at or above confidence threshold**. The default threshold is 75%. Anything below it still waits for your review, and you get a notification when new items need review.
 
 ### 6. WhatsApp: link your phone and set the cadence
 1. Open **WhatsApp**. *Delivery* should be **Linked device**. The installer already saved the bridge token, so leave *Bridge token* blank.
@@ -136,6 +135,7 @@ Open **Calendar** and select **Always ask me first** under *Mode*, then **Save**
 3. When the status says **Linked**, pick the **Chat**. For a first test, use **Message yourself**; switch to the family group later.
 4. Set the **Cadence**: for example *Every day* at 6:30 AM, or *Once a week* on Sunday evening, or a custom cron. The next three send times appear underneath. Then set **Look ahead** (how many days each digest covers).
 5. Check the **Preview**, turn on **Send scheduled digests**, click **Save**, then **Send Now** to send a test.
+6. For a separate notification, turn on **WhatsApp → Phone alerts → Notify me after each digest**. The default service is [ntfy](docs/WHATSAPP.md#ntfy-default). Choose **Show Topic** to pair your phone or select [Pushover](docs/WHATSAPP.md#pushover). **Test Push** leaves your WhatsApp group untouched. Choose **Save** to enable alerts.
 
 Read the note in [docs/WHATSAPP.md](docs/WHATSAPP.md) about unofficial linked-device clients before pointing this at your main number.
 
@@ -144,7 +144,7 @@ Run the health check, which tests every connection:
 ```bash
 "$HOME/Library/Application Support/FamilyAgent/venv/bin/familyagent" doctor
 ```
-It should print a ✅ for the OAuth client, each Gmail account, the calendar, the model server and WhatsApp.
+It should print a ✅ for each Gmail account, the calendar, the model server and WhatsApp.
 
 You're done. The engine scans every 15 minutes (change this in **Settings**), keeps the calendar in sync and sends digests on your schedule, whether or not the app window is open.
 
@@ -152,11 +152,13 @@ You're done. The engine scans every 15 minutes (change this in **Settings**), ke
 | Symptom | Fix |
 |---|---|
 | "Engine not running" | **Start Engine**. If it keeps stopping, see `com.familyagent.engine.log` and `familyagent.log` under `~/Library/Application Support/FamilyAgent/logs`. |
-| An account shows a red error such as `invalid_grant` | The Google token expired (common while the OAuth app is in *Testing*). Click **Reconnect**, and consider publishing the app (see step 0). |
+| The dashboard asks you to reconnect, or a scan reports `invalid_grant` | Open **Gmail Accounts → Reconnect**, finish signing in, then choose **Scan Mail**. Reconnecting keeps your filter and scan history. Disconnecting removes both. |
+| Google says “Connected” but Activity still shows a failed scan | Check **Gmail Accounts** for the last successful scan. Choose **Scan Mail** to run now, then check **Activity → Runs** and **Activity → Emails**. **Re-scan Lookback Window** clears the account’s email history for the next scan. |
 | Scans run but nothing is found | Look at **Activity → Emails**. If the emails aren't listed, widen the search filter. If they're listed as not relevant, make the family context more specific. |
 | Times are off by hours | **Settings → Time zone** doesn't match where you are. |
 | Items are approved but not on the calendar | Check **Calendar** for a chosen calendar. The item's row shows the sync error; then click **Sync Calendar** in the toolbar. |
 | Digest not sent | **WhatsApp → History** shows the error. Usually the bridge has been unlinked: scan the QR code again. |
+| Digest arrived silently | The linked account sees its own outgoing messages. Enable [Phone alerts](docs/WHATSAPP.md#phone-alerts). Check **Activity → Runs** for the push result and check quiet hours on your phone. |
 
 ## CLI
 ```bash
@@ -185,9 +187,11 @@ The Swift `FamilyAgentKit` tests decode JSON fixtures captured from the real eng
 | `familyagent/engine.py` | scan → extract → dedupe/update/cancel → calendar sync → digest |
 | `familyagent/progress.py` | live scan progress served at `/api/progress` |
 | `familyagent/extractor.py` | prompt, JSON schema and date normalization for Qwen4 |
+| `familyagent/composio.py` | Managed Google sign-in and requests for verified accounts |
 | `familyagent/emailparse.py` | Gmail payload → text, `.ics` events, PDF text |
 | `familyagent/calendar_sync.py` | Google Calendar create/patch/delete |
 | `familyagent/digest.py` | WhatsApp digest formatting |
+| `familyagent/push.py`, `ntfy.py`, `pushover.py` | optional phone alerts after successful WhatsApp sends |
 | `familyagent/whatsapp/` | bridge and Cloud API senders |
 | `familyagent/scheduler.py` | scan interval and digest cron |
 | `familyagent/web/api.py` | local JSON API used by the app |
@@ -199,10 +203,11 @@ The Swift `FamilyAgentKit` tests decode JSON fixtures captured from the real eng
 | `macos/install.sh` | installer and LaunchAgents |
 
 ## Data, privacy and security
-- **Where data lives:** `~/Library/Application Support/FamilyAgent` holds the SQLite database, your OAuth client file, the API token and logs.
-- **Secrets** (Google tokens, the bridge token, the Cloud API token, an optional model API key) are kept in the macOS Keychain.
-- **Google access:** Gmail is read-only, and the app only edits calendar events it created. You use your own OAuth client, so no third party sees your mail.
-- **The model runs locally.** Email content goes only to the model server on `127.0.0.1`, unless you point Settings at a different server.
+- **Where data lives:** `~/Library/Application Support/FamilyAgent` holds the SQLite database, your OAuth client file, the local API token, the WhatsApp linked-device login (`whatsapp-auth/`) and logs. The folder is readable only by your macOS user. The app doesn't encrypt these files, so turn on FileVault.
+- **What is kept from email:** the subject and a one-line summary of every scanned email, plus the details of each obligation found. Full message text and attachments are not saved to the database.
+- **The macOS Keychain** stores direct Google sign-in tokens, the Composio project key, the WhatsApp bridge and Cloud API tokens, the generated ntfy topic, Pushover keys and an optional model API key. The installer also writes the bridge token to the bridge's LaunchAgent file, which only your user can read.
+- **Google access:** Gmail is read-only, and the app only edits calendar events it created. Direct connections use your own Google client. For managed connections, Composio stores Google tokens and handles requests, including scanned mail and attachments or calendar details. [Review log retention](https://docs.composio.dev/docs/security/zero-data-retention) before connecting accounts.
+- **The model runs locally.** The model runs at `127.0.0.1` unless you select another server in Settings.
 - **The engine's API** listens on `127.0.0.1` only, needs a bearer token from a file only your user can read, and refuses requests from web pages.
 
 To report a security problem, see [SECURITY.md](SECURITY.md).

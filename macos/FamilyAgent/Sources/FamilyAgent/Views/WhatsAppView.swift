@@ -13,6 +13,11 @@ struct WhatsAppView: View {
     @State private var secrets: SecretsPresent?
     @State private var bridgeToken = ""
     @State private var cloudToken = ""
+    @State private var pushToken = ""
+    @State private var pushKey = ""
+    @State private var testingPush = false
+    @State private var pushTest: Banner?
+    @State private var saving = false
     @State private var preview = ""
     @State private var history: [Digest] = []
 
@@ -102,6 +107,7 @@ struct WhatsAppView: View {
                     Toggle("Open with a short AI-written heads-up", isOn: w.useLlmSummary)
                     Toggle("Skip when nothing is coming up", isOn: w.skipIfEmpty)
                 }
+                phoneAlerts(w)
                 Section {
                     HStack {
                         Button("Send Now") { Task { await model.sendDigest(); await loadHistory() } }
@@ -109,7 +115,7 @@ struct WhatsAppView: View {
                         Button("Save") { Task { await save() } }
                             .keyboardShortcut("s")
                             .buttonStyle(.borderedProminent)
-                            .disabled(cronPreview?.valid == false)
+                            .disabled(cronPreview?.valid == false || testingPush || pushSetupIssue != nil)
                     }
                 }
             } else {
@@ -117,6 +123,102 @@ struct WhatsAppView: View {
             }
         }
         .formStyle(.grouped)
+        .disabled(saving)
+    }
+
+    // MARK: phone alerts
+
+    private var appToken: String { pushToken.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var userKey: String { pushKey.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var pushSetupIssue: String? {
+        guard draft?.activePushProvider == .pushover else { return nil }
+        if (appToken.isEmpty && secrets?.pushoverAppToken != true) ||
+           (userKey.isEmpty && secrets?.pushoverUserKey != true) {
+            return "Enter both Pushover keys to enable alerts."
+        }
+        for value in [appToken, userKey] where !value.isEmpty {
+            if value.count != 30 || !value.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
+                return "Each key must contain 30 letters or numbers."
+            }
+        }
+        return nil
+    }
+
+    @ViewBuilder private func phoneAlerts(_ w: Binding<WhatsAppSettings>) -> some View {
+        Section("Phone alerts") {
+            if let enabled = Binding(w.pushEnabled), let provider = Binding(w.pushProvider) {
+                Toggle("Notify me after each digest", isOn: enabled)
+                if enabled.wrappedValue {
+                    Picker("Service", selection: provider) {
+                        Text("ntfy (free)").tag(PushProvider.ntfy)
+                        Text("Pushover").tag(PushProvider.pushover)
+                    }
+                    switch provider.wrappedValue {
+                    case .ntfy:
+                        NtfySetup()
+                    case .pushover:
+                        Text("Install [Pushover](https://pushover.net/clients) on your phone and allow sounds. [Register Family Agent](https://pushover.net/apps/build) for an app token and copy your [user key](https://pushover.net/).")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        SecureField("App token", text: $pushToken, prompt: Text(secrets?.pushoverAppToken == true ? "Saved – leave blank to keep" : "30 characters"))
+                        SecureField("User key", text: $pushKey, prompt: Text(secrets?.pushoverUserKey == true ? "Saved – leave blank to keep" : "30 characters"))
+                    }
+                    HStack {
+                        Button("Test Push") { Task { await testPush() } }
+                            .disabled(pushSetupIssue != nil)
+                            .help("Send a test to the selected service without sending a WhatsApp message")
+                        if testingPush {
+                            ProgressView().controlSize(.small)
+                        } else if let issue = pushSetupIssue {
+                            Text(issue).font(.caption).foregroundStyle(.secondary)
+                        } else if let result = pushTest {
+                            Label(result.text, systemImage: result.isError ? "exclamationmark.triangle" : "checkmark.circle")
+                                .font(.caption).foregroundStyle(result.isError ? Color.red : Color.green)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Get a phone alert even when you’re the sender. The alert includes no agenda or chat details.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Restart the background engine to choose a phone alert service.").font(.callout)
+                Button("Restart Engine") {
+                    Task {
+                        await model.restartEngine()
+                        await model.reloadSettings()
+                        draft?.pushEnabled = model.settings?.whatsapp.pushEnabled
+                        draft?.pushProvider = model.settings?.whatsapp.pushProvider
+                        draft?.pushoverEnabled = model.settings?.whatsapp.pushoverEnabled
+                        secrets = try? await model.api.secretsPresent()
+                    }
+                }
+                .disabled(model.isScanning)
+            }
+        }
+        .disabled(testingPush)
+        .onChange(of: pushToken) { _, _ in pushTest = nil }
+        .onChange(of: pushKey) { _, _ in pushTest = nil }
+        .onChange(of: w.wrappedValue.activePushProvider) { _, _ in pushTest = nil }
+    }
+
+    private func testPush() async {
+        guard !testingPush, pushSetupIssue == nil, let provider = draft?.activePushProvider else { return }
+        testingPush = true
+        pushTest = nil
+        defer { testingPush = false }
+        do {
+            switch provider {
+            case .ntfy:
+                try await model.api.testNtfy()
+            case .pushover:
+                try await model.api.testPushover(appToken: appToken, userKey: userKey)
+            }
+            let needsSave = model.settings?.whatsapp.activePushProvider != provider ||
+                (provider == .pushover && (!appToken.isEmpty || !userKey.isEmpty))
+            pushTest = Banner(text: needsSave ? "Check your phone, then choose Save to use these alerts." : "Test sent. Check your phone.", isError: false)
+        } catch {
+            pushTest = Banner(text: error.localizedDescription, isError: true)
+        }
     }
 
     // MARK: side panel
@@ -210,7 +312,7 @@ struct WhatsAppView: View {
     }
 
     private func load() async {
-        if model.settings == nil { await model.reloadSettings() }
+        if model.settings?.whatsapp.pushProvider == nil { await model.reloadSettings() }
         draft = model.settings?.whatsapp
         cadence = Cadence(cron: draft?.cron ?? "0 7 * * *")
         secrets = try? await model.api.secretsPresent()
@@ -240,18 +342,30 @@ struct WhatsAppView: View {
     }
 
     private func save() async {
-        guard var s = model.settings, var w = draft else { return }
+        guard !saving, !testingPush, pushSetupIssue == nil, var s = model.settings, var w = draft else { return }
+        saving = true
+        defer { saving = false }
         w.cron = cadence.cron
         if let chat = chats.first(where: { $0.id == w.target }) { w.targetName = chat.name }
-        await model.perform(refreshAfter: false) {
+        do {
             if !bridgeToken.isEmpty { try await model.api.setSecret(SecretsPresent.whatsappBridgeTokenName, bridgeToken) }
             if !cloudToken.isEmpty { try await model.api.setSecret(SecretsPresent.whatsappCloudTokenName, cloudToken) }
+            if w.activePushProvider == .pushover {
+                if !appToken.isEmpty { try await model.api.setSecret(SecretsPresent.pushoverAppTokenName, appToken) }
+                if !userKey.isEmpty { try await model.api.setSecret(SecretsPresent.pushoverUserKeyName, userKey) }
+            }
+        } catch {
+            model.show(error)
+            return
         }
         s.whatsapp = w
         if await model.saveSettings(s, message: "WhatsApp settings saved.") {
             draft = model.settings?.whatsapp
             bridgeToken = ""
             cloudToken = ""
+            pushToken = ""
+            pushKey = ""
+            pushTest = nil
             secrets = try? await model.api.secretsPresent()
             chats = []
             await loadPreview()

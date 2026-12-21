@@ -146,7 +146,7 @@ struct MenuBarView: View {
                     ForEach(soon) { ob in
                         VStack(alignment: .leading, spacing: 1) {
                             Text([ob.child, ob.title].compactMap { $0 }.joined(separator: ": "))
-                                .lineLimit(1)
+                                .lineLimit(2)
                             Text(Fmt.when(ob)).font(.caption).foregroundStyle(.secondary)
                         }
                     }

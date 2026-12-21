@@ -15,6 +15,7 @@
   "current_step": "reading",
   "current_subject": "Permission slip due Friday",
   "error": null,
+  "finding_errors": 0,
   "finished_at": null,
   "message_count": 3,
   "message_index": 1,

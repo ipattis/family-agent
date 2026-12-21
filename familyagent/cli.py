@@ -71,7 +71,7 @@ def cmd_digest(args) -> None:
 
 
 def cmd_doctor(args) -> None:
-    from . import google_auth
+    from . import calendar_sync
     from .llm import LLMClient
     from .whatsapp import make_sender
 
@@ -89,11 +89,17 @@ def cmd_doctor(args) -> None:
             print(f"❌ {name}: {e}")
 
     print(f"Data dir: {data_dir()}")
-    check("OAuth client", lambda: "present" if google_auth.has_client_config() else (_ for _ in ()).throw(RuntimeError("missing")))
     for a in db.accounts():
-        check(f"Gmail {a['email']}", lambda a=a: google_auth.gmail_service(a["email"]).users().getProfile(userId="me").execute()["messagesTotal"])
+        check(f"Gmail {a['email']}", lambda a=a: engine.gmail_factory(a["email"]).users().getProfile(userId="me").execute()["messagesTotal"])
     if s.calendar.account_email:
-        check("Calendar", lambda: google_auth.calendar_service(s.calendar.account_email).calendars().get(calendarId=s.calendar.calendar_id or "primary").execute()["summary"])
+        def check_calendar():
+            calendars = calendar_sync.list_calendars(engine.calendar_factory(s.calendar.account_email))
+            for calendar in calendars:
+                if (calendar["id"] == s.calendar.calendar_id
+                        or (s.calendar.calendar_id in ("", "primary") and calendar["primary"])):
+                    return calendar["summary"]
+            raise RuntimeError("No matching writable calendar")
+        check("Calendar", check_calendar)
     check("LLM models", lambda: LLMClient(s.llm).list_models())
     if s.whatsapp.enabled:
         check("WhatsApp", lambda: make_sender(s.whatsapp).status())

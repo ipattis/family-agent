@@ -1,0 +1,30 @@
+{
+  "account": null,
+  "account_count": 1,
+  "account_index": 1,
+  "calendar": {
+    "skipped": "Reconnect the Google account in Gmail Accounts."
+  },
+  "counts": {
+    "cancelled": 0,
+    "created": 0,
+    "errors": 1,
+    "messages": 0,
+    "relevant": 0,
+    "updated": 0
+  },
+  "current_since": null,
+  "current_step": null,
+  "current_subject": null,
+  "error": "parent@example.com: Google sign-in is no longer valid. Choose Reconnect in Gmail Accounts, then Scan Mail.",
+  "finding_errors": 1,
+  "finished_at": "2026-12-19T20:51:09+00:00",
+  "message_count": 0,
+  "message_index": 0,
+  "phase": "failed",
+  "recent": [],
+  "run_id": 3,
+  "running": false,
+  "seconds_per_message": null,
+  "started_at": "2026-12-19T20:51:09+00:00"
+}

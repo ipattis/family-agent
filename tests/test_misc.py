@@ -3,7 +3,7 @@ import pytest
 
 from familyagent.config import LLMSettings
 from familyagent.digest import render
-from familyagent.llm import LLMClient
+from familyagent.llm import MODEL_ACCESS_ERROR, LLMClient, LLMError
 from familyagent.scheduler import cadence_to_cron, cron_to_cadence, next_runs
 from familyagent.whatsapp.base import chunk_text
 
@@ -48,6 +48,30 @@ def test_llm_falls_back_when_json_schema_rejected():
     c = LLMClient(LLMSettings(), transport=httpx.MockTransport(handler))
     assert c.chat_json([{"role": "user", "content": "hi"}], {"type": "object"}) == {"ok": True}
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("problem", ["timeout", "html", "missing", "forbidden"])
+def test_model_fallback_failures_remain_retryable(problem):
+    def handler(request):
+        if b"response_format" in request.content:
+            return httpx.Response(400)
+        if problem == "timeout":
+            raise httpx.ReadTimeout("offline")
+        if problem == "html":
+            return httpx.Response(200, text="<html>private details</html>")
+        if problem == "forbidden":
+            return httpx.Response(403, json={"message": "private details"})
+        return httpx.Response(200, json={"choices": [None]})
+
+    client = LLMClient(LLMSettings(), transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(LLMError) as error:
+            client.chat_json([{"role": "user", "content": "hi"}], {"type": "object"})
+        assert "private details" not in str(error.value)
+        if problem == "forbidden":
+            assert str(error.value) == MODEL_ACCESS_ERROR
+    finally:
+        client.close()
 
 
 def test_whatsapp_bridge_sender():

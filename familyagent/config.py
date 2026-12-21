@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+PushProvider = Literal["ntfy", "pushover"]
 
 
 def data_dir() -> Path:
@@ -80,6 +82,23 @@ class WhatsAppSettings(BaseModel):
     horizon_days: int = 7
     use_llm_summary: bool = True
     skip_if_empty: bool = False
+    # Choosing a provider never opts a user into sending phone alerts.
+    push_enabled: bool = False
+    push_provider: PushProvider = "ntfy"
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_pushover(cls, data):
+        # Older databases and Mac clients only know about the Pushover toggle.
+        if (isinstance(data, dict) and "pushover_enabled" in data
+                and "push_enabled" not in data and "push_provider" not in data):
+            return {**data, "push_enabled": data["pushover_enabled"],
+                    "push_provider": "pushover" if data["pushover_enabled"] else "ntfy"}
+        return data
+
+    @property
+    def active_push_provider(self) -> PushProvider | None:
+        return self.push_provider if self.push_enabled else None
 
 
 class Settings(BaseModel):

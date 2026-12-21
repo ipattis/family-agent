@@ -18,10 +18,10 @@ struct ObligationsView: View {
 
     var body: some View {
         Table(visibleRows, selection: $selection) {
-            TableColumn("When") { ob in Text(Fmt.when(ob)).monospacedDigit() }
-                .width(min: 130, ideal: 170)
-            TableColumn("Child") { ob in Text(ob.child ?? "") }
-                .width(min: 50, ideal: 70)
+            TableColumn("When") { ob in Text(Fmt.when(ob)).monospacedDigit().help(Fmt.when(ob)) }
+                .width(min: 150, ideal: 215)
+            TableColumn("Children") { ob in Text(ob.child ?? "").help(ob.child ?? "") }
+                .width(min: 80, ideal: 130)
             TableColumn("Title") { ob in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ob.title).fontWeight(.medium)
@@ -121,10 +121,16 @@ struct ObligationEditor: View {
                         ForEach(ObligationKind.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     HStack {
-                        TextField("Child", text: $child)
+                        TextField("Children", text: $child)
                         if let kids = model.settings?.children, !kids.isEmpty {
                             Menu("Pick") {
-                                ForEach(kids, id: \.self) { kid in Button(kid) { child = kid } }
+                                ForEach(kids, id: \.self) { kid in
+                                    let name = ChildSelection.preferredName(kid)
+                                    Toggle(name, isOn: Binding(
+                                        get: { ChildSelection.names(child).contains(name) },
+                                        set: { child = ChildSelection.setting(name, selected: $0, in: child) }
+                                    ))
+                                }
                             }
                             .fixedSize()
                         }
